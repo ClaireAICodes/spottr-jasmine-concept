@@ -34,6 +34,12 @@ setInterval(tick,500);
 const setup='<div class="setup"><img alt="" src="press.svg"><span>Seat 4<small>Keep wrists straight.</small></span></div>';
 const issue='<div id="notice" role="alert"></div>';
 function alertUser(message){const box=$('#notice');box.className='problem';box.textContent=message;}
+function revealRecovery(alert) {
+  // Focus the message without adding it to the regular Tab order.
+  alert.tabIndex=-1;
+  alert.focus({preventScroll:true});
+  alert.scrollIntoView({block:'center',behavior:'instant'});
+}
 function frame(body,floor=true,id='',subview){
   sheet = subview;
   presented = undefined;
@@ -352,6 +358,7 @@ async function applyTarget() {
     closeSheet('adjust');
   } catch {
     alertUser('Target not applied. Try again.');
+    revealRecovery($('#notice'));
   } finally {lock(false);}
 }
 
@@ -402,7 +409,8 @@ function chooseTemplate(accept,button) {
       error.innerHTML=accept?scopeNote(offer.kind):'Choice not saved. Try again or continue the workout.';
       controls[0].textContent=accept?'Retry template save':original;
       if (!accept) button.textContent=offer.kind==='order'?'Keep today only':'Keep template';
-      button.focus();
+      if (accept && offer.kind==='rest') revealRecovery(error);
+      else button.focus();
     } finally {
       if (button.textContent===status) button.textContent=button===controls[0]?original:offer.kind==='order'?'Keep today only':'Keep template';
       controls.forEach(b=>b.removeAttribute('aria-disabled'));

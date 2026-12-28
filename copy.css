@@ -11,7 +11,7 @@
 .stub .actions .link{background:none;border:none;color:var(--ink)}
 .stamp{justify-self:start;display:inline-block;border:3px double var(--blue);color:var(--blue);font-weight:900;padding:6px 10px;transform:rotate(-2deg)}
 .stamp.fresh{animation:stamp .21s ease-out}@keyframes stamp{from{transform:scale(1.09) rotate(-6deg);opacity:.4}}
-#copy-receipt:focus-visible,#copy-error:focus-visible,.floor:has(#apply) input:focus-visible{outline:4px solid #a42376;outline-offset:2px}
+#copy-receipt:focus-visible,#copy-error:focus-visible,.floor:has(#apply) :is(input,#notice):focus-visible{outline:4px solid #a42376;outline-offset:2px}
 .stub .problem{font-size:16px}.stub .problem span{display:block;font-weight:400}.stub #copy-error:empty,#target-copy:empty{display:none}
 .review{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;overflow-wrap:anywhere}
 .review th,.review td{padding:9px 4px;border-bottom:1px solid var(--line)}

@@ -10,6 +10,27 @@ const views = page => {
 const timer = page=>page.locator('[role=timer]').textContent();
 const shot = (page,folder,name)=>folder && page.screenshot({path:join(folder,`s02b-${name}.png`),fullPage:true});
 const viewportShot = (page,folder,name)=>folder && page.screenshot({path:join(folder,`s02b-${name}.png`)});
+async function focusedInViewport(page) {
+  return page.evaluate(()=>{
+    const el=document.activeElement, {top,bottom,left,right}=el.getBoundingClientRect();
+    const {outlineStyle,outlineWidth}=getComputedStyle(el);
+    return {id:el.id||el.tagName, top:Math.round(top), bottom:Math.round(bottom),
+      visible:top>=0 && bottom<=innerHeight && left>=0 && right<=innerWidth && bottom>top,
+      outlined:outlineStyle!=='none' && parseFloat(outlineWidth)>0};
+  });
+}
+
+async function recordRecovery(page,evidence,name,controls) {
+  const states=[];
+  for (const [i,id] of controls.entries()) {
+    if (i) await page.keyboard.press('Tab');
+    const state=await focusedInViewport(page);
+    console.log(`320x568 ${name} expected ${id}: ${JSON.stringify(state)}`);
+    await viewportShot(page,evidence,`${name}-${id}`);
+    states.push({expected:id,actual:state.id,visible:state.visible,outlined:state.outlined});
+  }
+  return states;
+}
 async function offlineOpen(page) {
   assert.equal((await page.reload()).fromServiceWorker(),true);
   await views(page).click('open');
@@ -43,6 +64,7 @@ async function decisions({browser,url,evidence,abortNext},choice) {
   try {
     const page = await ctx.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const recovery=[];
     const {$,click,heading,button,text} = views(page);
     await load(page,url);await ctx.setOffline(true);await offlineOpen(page);
     await heading('Chest press');await click('adjust');await heading('Adjust target');
@@ -51,9 +73,11 @@ async function decisions({browser,url,evidence,abortNext},choice) {
     assert.match(await text('.load'),/80 kg × 8 reps/);
     await click('adjust');await $('#kg').fill('75');await fit(page);await shot(page,evidence,`${choice}-adjust`);
     if (acceptRest) {
-      await abortNext(page,'put','sessions');await click('apply');
+      await abortNext(page,'put','sessions');await $('#apply').press('Enter');
       await page.getByRole('alert').getByText('Target not applied. Try again.').waitFor();
       assert.equal(await $('#kg').inputValue(),'75');
+      assert.equal(await page.evaluate(()=>window.abortedAfterRequest),1);
+      recovery.push(...await recordRecovery(page,evidence,'failed-apply',['notice','apply']));
     }
     await click('apply');await heading('Chest press');await $('#save-template').waitFor();
     await page.waitForFunction(()=>document.activeElement.id==='adjust');await fit(page);
@@ -86,10 +110,17 @@ async function decisions({browser,url,evidence,abortNext},choice) {
     if (acceptRest) {
       // Abort after the session put: the template request has already succeeded,
       // but neither copy nor receipt may become durable.
-      await abortNext(page,'put','sessions');await click('save-template');
+      const elapsed=await timer(page);
+      for (let i=0;i<10 && (await focusedInViewport(page)).id!=='save-template';i++) await page.keyboard.press('Tab');
+      assert.equal((await focusedInViewport(page)).id,'save-template');
+      await abortNext(page,'put','sessions');await page.keyboard.press('Enter');
       await page.getByRole('alert').getByText('Template not saved.').waitFor();
+      assert.equal(await page.evaluate(()=>window.abortedAfterRequest),1); // fresh document after reopen
       assert.match(await text('.stub'),/80 kg × 8\s+→\s+85 kg × 8/);
       assert.equal(await $('#copy-receipt').count(),0);
+      recovery.push(...await recordRecovery(page,evidence,'failed-rest-copy',['copy-error','keep-template','save-template']));
+      assert.equal(await $('#stop').isEnabled(),true);
+      await page.waitForFunction(t=>document.querySelector('[role=timer]').textContent>t,elapsed);
       await shot(page,evidence,'aborted-rest-copy');
       await offlineOpen(page);await heading('Rest');
       assert.match(await text('.stub'),/80 kg × 8\s+→\s+85 kg × 8/);
@@ -113,6 +144,8 @@ async function decisions({browser,url,evidence,abortNext},choice) {
     await click('queue');assert.match(await button('Chest press · Set 2, Remaining, 80 kg × 8').innerText(),/Remaining/);
     await click('back');await click('home');await click('history');await $('summary').click();
     assert.equal(await $('.record').innerText(),history);assert.deepEqual(errors,[]);
+    assert.deepEqual(recovery.filter(({expected,actual,visible,outlined})=>expected!==actual||!visible||!outlined),[],
+      'Failed writes must focus the visible inline alert, then Tab to visible recovery controls');
     console.log(`offline override → ${choice}; reopen, fresh slot targets and immutable History PASS`);
   } finally {await ctx.close();}
 }
