@@ -23,25 +23,100 @@ export function records(set, prior) {
     weight:best !== null && set.weightUnits > best.kg, volume:best !== null && total > best.total};
 }
 
-export function newSession(id, start) {
-  return {id, setId:`${id}:1`, plan:{...demo}, start, phase:'ready', revision:0};
+const template = [
+  {...demo, setup:'Seat 4. Keep wrists straight.', targets:[[80,8],[80,8],[75,10]]},
+  {exerciseId:'demo-seated-row', exercise:'Seated row', setup:'Chest against the pad. Pull to your ribs.', targets:[[55,10],[55,10],[50,12]]},
+  {exerciseId:'demo-lat-pulldown', exercise:'Lat pulldown', setup:'Wide grip. Pull to your collarbone.', targets:[[60,8],[55,10]]},
+  {exerciseId:'demo-cable-curl', exercise:'Cable curl', setup:'Low pulley. Keep elbows tucked.', targets:[[17.5,12],[15,12]]}
+];
+
+export function newSession(id, start, exercises=template) {
+  const lineup = exercises.map(({exerciseId,exercise,setup,targets},i) => {
+    const occurrence = `${id}:exercise:${i+1}`;
+    return {id:occurrence,exerciseId,exercise,setup,slots:targets.map(([targetKg,targetReps],j) =>
+      ({id:`${occurrence}:set:${j+1}`,number:j+1,targetKg,targetReps}))};
+  });
+  return {id, plan:{...demo}, start, phase:'ready', revision:0, lineup,
+    order:lineup.map(row=>row.id), setId:lineup[0].slots[0].id, marks:{}};
+}
+
+export function orderedExercises(session) {
+  return session.order?.map(id=>session.lineup.find(row=>row.id===id)) ?? [];
+}
+
+export function plannedSet(session, id=session.setId) {
+  if (!session.lineup) return {...session.plan,id,number:1,count:1};
+  for (const {slots,...row} of session.lineup) {
+    const slot = slots.find(slot=>slot.id===id);
+    if (slot) return {...row,...slot,occurrenceId:row.id,count:slots.length};
+  }
+}
+
+export const savedSetId = session => session.lineup ? session.lastSetId : session.saved === undefined ? undefined : session.setId;
+export const queueActions = Object.freeze(['move','select','skip-set','skip-exercise']);
+const available = (session,id) => !session.marks[id];
+
+function advanceCursor(next,last) {
+  const ids = orderedExercises(next).flatMap(row=>row.slots.map(slot=>slot.id));
+  const pivot = ids.indexOf(last)+1;
+  next.setId = [...ids.slice(pivot),...ids.slice(0,pivot)].find(id=>available(next,id)) ?? null;
+}
+
+function changeQueue(session,action,{id,direction}={}) {
+  const next = {...session,revision:session.revision+1};
+  if (!session.lineup || !['ready','rest','finish'].includes(session.phase)) throw new Error('Queue unavailable');
+  if (action === 'move') {
+    const from = session.order.indexOf(id), to = from+direction;
+    if (from<0 || ![-1,1].includes(direction) || !session.order[to]) throw new Error('Invalid move');
+    next.order = [...session.order];
+    [next.order[from],next.order[to]] = [next.order[to],next.order[from]];
+    return next;
+  }
+  next.marks = {...session.marks};
+  if (action === 'select') {
+    if (!id || !plannedSet(session,id) || next.marks[id]==='logged') throw new Error('Invalid selection');
+    next.setId = id;
+    delete next.marks[id];
+  } else {
+    if (session.phase!=='ready' || !session.setId) throw new Error('No set to skip');
+    const row = session.lineup.find(row=>row.slots.some(slot=>slot.id===session.setId));
+    for (const slot of row.slots) {
+      if (available(session,slot.id) && (action==='skip-exercise' || slot.id===session.setId)) next.marks[slot.id] = 'skipped';
+    }
+    advanceCursor(next,session.setId);
+  }
+  if (session.phase!=='rest') next.phase = next.setId?'ready':'finish';
+  return next;
 }
 
 const edges = {
   start:['ready','active'], end:['active','confirm'], cancel:['confirm','active'],
   stop:['rest','finish'], commit:['confirm','rest'], finish:['finish','completed']
 };
-export function transition(session, action, now) {
+export function transition(session, action, now, detail) {
+  if (queueActions.includes(action)) return changeQueue(session,action,detail);
   const edge = Object.hasOwn(edges, action) && edges[action];
   if (!edge || session.phase !== edge[0]) throw new Error('Invalid workout transition');
   const next = {...session, phase:edge[1], revision:session.revision+1};
   if (action === 'start') next.started = now;
   if (action === 'end') {
     next.ended = now;
-    next.draft ??= {kg:String(session.plan.targetKg), reps:String(session.plan.targetReps)};
+    const {targetKg,targetReps} = plannedSet(session);
+    next.draft ??= {kg:String(targetKg), reps:String(targetReps)};
   }
-  if (action === 'commit') { next.saved = now; delete next.draft; }
-  if (action === 'stop') next.stopped = now;
+  if (action === 'commit') {
+    next.saved = now;
+    delete next.draft;
+    if (session.lineup) {
+      next.lastSetId = session.setId;
+      next.marks = {...session.marks,[session.setId]:'logged'};
+      advanceCursor(next,session.setId);
+    }
+  }
+  if (action === 'stop') {
+    next.stopped = now;
+    if (session.lineup && session.setId) next.phase = 'ready';
+  }
   if (action === 'finish') next.end = now;
   return next;
 }

@@ -1,8 +1,8 @@
 const scope = new URL(self.registration.scope);
 const prefix = `spottr-s01-shell:${scope.pathname}:`;
-const cacheName = `${prefix}2`;
+const cacheName = `${prefix}3`;
 const shell = new URL('index.html', scope).href;
-const assets = [shell, ...['app.mjs','workout.mjs','save.mjs','kit.css','states.css','press.svg','spot.svg']
+const assets = [shell, ...['app.mjs','workout.mjs','save.mjs','queue.mjs','kit.css','states.css','queue.css','press.svg','spot.svg']
   .map(path => new URL(path,scope).href)];
 
 self.addEventListener('install', event => {

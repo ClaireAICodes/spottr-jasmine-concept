@@ -1,4 +1,4 @@
-import {comparison, newSession, records, transition, validate} from './workout.mjs';
+import {comparison, newSession, plannedSet, records, savedSetId, transition, validate} from './workout.mjs';
 
 const stores = ['meta','sessions','sets'];
 const request = req => new Promise((resolve,reject) => {
@@ -43,15 +43,21 @@ export async function openWorkoutStore() {
     }
   }
   async function attach(session, sets) {
-    if (!session?.saved) return session;
-    const row = await request(sets.get(session.setId));
-    if (!row) throw new Error('Missing committed set');
-    return {...session, result:row.result};
+    if (!session) return session;
+    const last = savedSetId(session);
+    const ids = session.lineup ? Object.keys(session.marks).filter(id=>session.marks[id]==='logged') : last?[last]:[];
+    if (!ids.length) return session;
+    const results = Object.fromEntries(await Promise.all(ids.map(async id => {
+      const row = await request(sets.get(id));
+      if (row?.sessionId !== session.id) throw new Error('Missing committed set');
+      return [id,row.result];
+    })));
+    return {...session, results, result:results[last]};
   }
   return {
     readSaved: (id,setId) => run('readonly', async (_meta,sessions,sets) => {
       const session = await request(sessions.get(id));
-      if (!session?.saved || session.setId !== setId) throw new Error('Missing saved occurrence');
+      if (!session || (session.lineup ? session.marks[setId]!=='logged' : savedSetId(session)!==setId)) throw new Error('Missing saved occurrence');
       return attach(session,sets);
     }),
     read: () => run('readonly', async (meta,sessions,sets) => {
@@ -73,33 +79,34 @@ export async function openWorkoutStore() {
       const current = await request(sessions.get(expected.id));
       if (!current) throw new Error('Missing workout');
       // Compare inside the same transaction that would otherwise save the set.
-      if (action === 'commit' && current.saved && current.setId === expected.setId) {
+      if (action === 'commit' && (current.lineup ? current.marks[expected.setId]==='logged' : savedSetId(current)===expected.setId)) {
         const actuals = validate(draft);
         if (actuals.invalid) throw new Error('Invalid actuals');
-        const row = await request(sets.get(current.setId));
+        const row = await request(sets.get(expected.setId));
         if (!row) throw new Error('Missing committed set');
         if (actuals.weightUnits !== row.weightUnits || actuals.reps !== row.reps) {
           return {conflict:row.result};
         }
-        return {session:{...current,result:row.result},fresh:false};
+        return {session:await attach(current,sets),fresh:false};
       }
       if (action === 'finish' && current.end) {
         return {session:await attach(current,sets), fresh:false};
       }
       if (await request(meta.get('active')) !== current.id || current.revision !== expected.revision) {
-        throw new Error('Workout changed in another view');
+        return {stale:true};
       }
       let next;
       if (action === 'draft') {
         if (current.phase !== 'confirm') throw new Error('Draft phase ended');
         next = {...current,draft};
       } else {
-        next = transition(current,action,Date.now());
+        next = transition(current,action,Date.now(),draft);
         if (action === 'cancel') next.draft = draft;
         if (action === 'commit') {
           const actuals = validate(draft);
           if (actuals.invalid) throw new Error('Invalid actuals');
-          const set = {id:current.setId, sessionId:current.id, exerciseId:current.plan.exerciseId, status:'completed', ...actuals};
+          const {exerciseId,occurrenceId} = plannedSet(current);
+          const set = {id:current.setId, sessionId:current.id, exerciseId, occurrenceId, status:'completed', ...actuals};
           const prior = await request(sets.index('exercise').getAll(set.exerciseId));
           set.result = {...records(set,prior), reps:set.reps};
           await request(sets.add(set));
