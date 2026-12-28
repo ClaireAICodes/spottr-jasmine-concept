@@ -108,7 +108,7 @@ export function transition(session, action, now, detail) {
   const next = {...session, phase:edge[1], revision:session.revision+1};
   if (action === 'start') {
     next.started = now;
-    if (next.overrides?.[next.setId]) next.readyDecisions = {...next.readyDecisions,[next.setId]:'ignored'};
+    if (next.overrides?.[next.setId] && !next.readyDecisions?.[next.setId]) next.readyDecisions = {...next.readyDecisions,[next.setId]:'ignored'};
   }
   if (action === 'end') {
     next.ended = now;

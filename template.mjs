@@ -2,8 +2,8 @@ import {plannedSet, savedSetId, validate} from './workout.mjs';
 
 const copyTarget = ({targetKg,targetReps}) => ({targetKg,targetReps});
 const sameTarget = (a,b) => a.targetKg===b.targetKg && a.targetReps===b.targetReps;
-const validTarget = t => !validate({kg:String(t.targetKg),reps:String(t.targetReps)}).invalid &&
-  typeof t.targetKg==='number' && typeof t.targetReps==='number';
+const validTarget = t => typeof t?.targetKg==='number' && typeof t.targetReps==='number' &&
+  !validate({kg:String(t.targetKg),reps:String(t.targetReps)}).invalid;
 const orderPhases = ['ready','rest','finish'];
 const uniqueKeys = keys => keys.every(key=>typeof key==='string' && key.length) && new Set(keys).size===keys.length;
 const sameKeys = (a,b) => a.length===b.length && uniqueKeys(a) && uniqueKeys(b) && a.every(key=>b.includes(key));
@@ -45,11 +45,12 @@ export function templateOffer(session, kind) {
     if (!equalOrder(before,after)) return {kind,before,after};
     return;
   }
-  if (kind!=='ready' && kind!=='rest' || session.phase!==kind) return;
+  if ((kind!=='ready' && kind!=='rest') || session.phase!==kind) return;
   const slotId = kind==='ready'?session.setId:savedSetId(session);
   if (!slotId || (kind==='ready'?session.marks[slotId]:session.marks[slotId]!=='logged')) return;
   const decision = kind==='ready'?session.readyDecisions?.[slotId]:session.restDecision;
   const p = plannedSet(session,slotId);
+  if (!p) return;
   const occurrenceKey = session.lineup.find(row=>row.id===p.occurrenceId).sourceKey;
   const slotKey = p.sourceKey;
   const before = copyTarget(source.rows.find(row=>row.key===occurrenceKey).slots.find(slot=>slot.key===slotKey));
@@ -72,10 +73,15 @@ export function decideTemplate(session, template, received, accept) {
       JSON.stringify(received)!==JSON.stringify(offer)) return {stale:true};
   const {source} = session;
   const next = {...session,revision:session.revision+1};
-  if (accept && (!template || template.id!==source.id || template.revision!==source.revision || !mapping(session,template) ||
-      !equalOrder(source.rows.map(row=>row.key),template.rows.map(row=>row.key)) ||
-      source.rows.some((row,i)=>!row.slots.every(slot=>sameTarget(slot,template.rows[i].slots.find(other=>other.key===slot.key)))))) {
-    const conflict = !template || template.id!==source.id || !mapping(session,template)?'missing':'changed';
+  const mapped = template?.id===source.id && mapping(session,template);
+  const unchanged = mapped && template.revision===source.revision &&
+    equalOrder(source.rows.map(row=>row.key),template.rows.map(row=>row.key)) &&
+    source.rows.every((row,i)=>row.slots.every((slot,j)=>{
+      const live = template.rows[i].slots[j];
+      return slot.key===live.key && sameTarget(slot,live);
+    }));
+  if (!unchanged) {
+    const conflict = mapped?'changed':'missing';
     return {session:{...next,sourceBlocked:conflict},conflict};
   }
   const disposition = accept?'saved':'declined';

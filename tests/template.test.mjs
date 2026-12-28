@@ -23,3 +23,55 @@ test('today’s target is independent, and a post-log update follows the saved s
   assert.equal(plannedSet(saved.session,first).targetKg,75);
   assert.equal(saved.session.saved,3);
 });
+
+test('order consent moves full occurrences, including skipped ones; decline cannot write the template', () => {
+  const t = defaultTemplate();
+  const initial = newSession('order',0,undefined,t);
+  const press = initial.order[0];
+  let s = transition(initial,'skip-exercise',1);
+  s = transition(s,'move',2,{id:press,direction:1});
+  const proposal = templateOffer(s,'order');
+  const declined = decideTemplate(s,t,proposal,false);
+  assert.equal(declined.template,undefined);
+  assert.equal(templateOffer(declined.session,'order'),undefined);
+  const accepted = decideTemplate(s,t,proposal,true);
+  assert.deepEqual(accepted.template.rows.map(row=>row.key),['row','press','pull','curl']);
+  assert.deepEqual(accepted.template.rows[1],t.rows[0]);
+  assert.deepEqual(accepted.session.marks,s.marks);
+  assert.equal(templateOffer(accepted.session,'order'),undefined);
+  const moved = transition(accepted.session,'move',3,{id:press,direction:1});
+  assert.deepEqual(templateOffer(moved,'order').before,['row','press','pull','curl']);
+});
+
+test('a forged proposal, later revision or ambiguous mapping cannot patch a template', () => {
+  const t = defaultTemplate();
+  const initial = newSession('ready',0,undefined,t);
+  const s = adjustTarget(initial,initial.setId,{kg:'75',reps:'8'});
+  const offer = templateOffer(s,'ready');
+  assert.deepEqual(decideTemplate(s,t,{...offer,slotKey:t.rows[0].slots[1].key},true),{stale:true});
+  const changed = decideTemplate(s,{...t,revision:1},offer,true);
+  assert.equal(changed.conflict,'changed');
+  assert.equal(changed.template,undefined);
+  assert.equal(templateOffer(changed.session,'ready'),undefined);
+  const broken = structuredClone(t);
+  broken.rows[0].slots[1].key=broken.rows[0].slots[0].key;
+  assert.equal(decideTemplate(s,broken,offer,true).conflict,'missing');
+  assert.equal(decideTemplate(s,undefined,offer,true).conflict,'missing');
+  const legacy = newSession('legacy',0);
+  assert.equal(templateOffer(adjustTarget(legacy,legacy.setId,{kg:'75',reps:'8'}),'ready'),undefined);
+});
+
+test('meeting an adjusted target may still merit a last-set Rest offer; exact matches are not writable', () => {
+  const t = defaultTemplate();
+  const source = {...t,rows:[{...t.rows[0],slots:[t.rows[0].slots[0]]}]};
+  let s = newSession('last',0,undefined,source);
+  s = adjustTarget(s,s.setId,{kg:'75',reps:'8'});
+  s = transition(transition(transition(s,'start',1),'end',2),'commit',3);
+  assert.equal(s.setId,null);
+  const rest = {...s,result:{kg:75,reps:8}};
+  assert.equal(templateOffer(rest,'rest').after.targetKg,75);
+  const match = {...s,result:{kg:80,reps:8}};
+  assert.equal(templateOffer(match,'rest').match,true);
+  assert.deepEqual(decideTemplate(match,source,templateOffer(match,'rest'),true),{stale:true});
+  assert.equal(templateOffer(transition(rest,'stop',4),'rest'),undefined);
+});

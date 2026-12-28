@@ -17,8 +17,8 @@ export function strips(session) {
       const selected = slot.id===session.setId;
       const mark = session.marks[slot.id];
       const state = mark==='logged'?'Logged':mark==='skipped'?'Skipped':selected?rest?'Next':'Ready':'Remaining';
-      const r = session.results?.[slot.id];
-      return `<button class="spot ${state}" data-slot="${escape(slot.id)}" aria-label="${escape(label(plannedSet(session,slot.id)))}, ${state}, ${escape(r?`${r.kg} kg × ${r.reps}`:`${slot.targetKg} kg × ${slot.targetReps}`)}" ${r?'disabled':''} ${selected?'aria-current="step"':''}><b>${slot.number}</b> ${state}</button>`;
+      const r = session.results?.[slot.id], p = plannedSet(session,slot.id);
+      return `<button class="spot ${state}" data-slot="${escape(slot.id)}" aria-label="${escape(label(p))}, ${state}, ${escape(r?`${r.kg} kg × ${r.reps}`:`${p.targetKg} kg × ${p.targetReps}`)}" ${r?'disabled':''} ${selected?'aria-current="step"':''}><b>${slot.number}</b> ${state}</button>`;
     }).join('')}</div></li>`;
   }).join('');
 }

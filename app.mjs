@@ -1,12 +1,15 @@
 import {demo, orderedExercises, plannedSet, savedSetId, validate} from './workout.mjs';
 import {openWorkoutStore} from './save.mjs';
 import {escape, label, strips} from './queue.mjs';
+import {templateOffer, usableTemplate} from './template.mjs';
+import {copyConflict, orderReview, receipt, scopeNote, target, targetSlip} from './template-view.mjs';
 
 const $ = selector => document.querySelector(selector);
-let store, c, log = [], busy = false;
+const shortFloor = matchMedia('(max-height:650px)');
+let store, c, future, log = [], busy = false;
+let copyWrite, presented, editSlot, freshReceipt=false;
 let draftWrites = Promise.resolve();
 let sheet, feedback='', pendingNavigation=false, returnFocus, closingSheet=false;
-const target = p => `${p.targetKg} kg × ${p.targetReps} reps`;
 const plan = () => plannedSet(c);
 const progress = p => `Set ${p.number} of ${p.count}`;
 const queueButton = () => c.lineup?button('queue','Set queue ↗','queueBtn'):'';
@@ -33,26 +36,48 @@ const issue='<div id="notice" role="alert"></div>';
 function alertUser(message){const box=$('#notice');box.className='problem';box.textContent=message;}
 function frame(body,floor=true,id='',subview){
   sheet = subview;
+  presented = undefined;
   const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home','↙ Home','link')}<strong class="lab">Upper body</strong>${badge('Demo')}</div>`;
-  $('main').innerHTML=`<section id="${id}" class="${sheet==='queue'?'sheet':floor?'floor':''}"><div class="wrap">${id?'':head}${body}</div></section>`;
+  $('main').innerHTML=`<section id="${id}" class="${sheet==='queue'?'sheet':sheet==='review'?'floor template-review':floor?'floor':''}"><div class="wrap">${id?'':head}${body}</div></section>`;
   const h=$('h1');h.tabIndex=-1;h.focus({preventScroll:true});scrollTo(0,0);document.title=h.innerText+' · Spottr';tick();
 }
 const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
 function home(){
   const p = c && plan();
+  const first = usableTemplate(future) && future.id===demo.templateId ? future.rows[0] : undefined;
   frame(`<div class="flex"><b class="brand">spottr<span>.</span></b>${badge('Fictional demo')}</div>
-  <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':'Chest press<br>Set 1 of 3'}</div></div>${button('open',(c?'Resume':'Start')+' workout →')}</div>
-  <div class="days"><h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):target(demo)} · On this device</p></div>
+  <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':`${escape(first?.exercise ?? demo.exercise)}<br>Set 1 of ${first?.slots.length ?? 3}`}</div></div>${button('open',(c?'Resume':'Start')+' workout →')}</div>
+  <div class="days"><h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):target(first?.slots[0] ?? demo)} · On this device</p></div>
   <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?entry(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home');
 }
 function input(id,label,mode){return `<div><label for="${id}"><span class="lab">${label}</span><input id="${id}" inputmode="${mode}" autocomplete="off" aria-describedby="notice"></label><div class="steps">${[-1,1].map(n=>`<button class="alt" data-field="${id}" data-step="${n}" aria-label="${n<0?'Decrease':'Increase'} ${id} by ${id==='kg'?'2.5':'1'}">${n<0?'−':'+'}</button>`).join('')}</div></div>`;}
+function fillTargetSlip() {
+  const area = $('#target-copy');
+  if (!area) return;
+  presented = templateOffer(c,c.phase);
+  const slot = presented && plannedSet(c,presented.slotId);
+  area.innerHTML = c.sourceBlocked ? copyConflict(c.phase,c.sourceBlocked) : targetSlip(presented,slot && label(slot),freshReceipt);
+  freshReceipt=false;
+}
+function placeReadySlip() {
+  const slip = $('#target-copy'), start = $('#start'), tools = $('.tools');
+  if (!slip || !start || !tools) return;
+  const focus = slip.contains(document.activeElement) && document.activeElement;
+  // Keep DOM and keyboard order aligned with the short-screen layout.
+  if (shortFloor.matches) tools.after(slip);
+  else start.before(slip);
+  if (focus) focus.focus({preventScroll:true});
+}
+shortFloor.addEventListener('change',placeReadySlip);
 function floor(fresh=false,reconciled=false){
   const p = plan(), name = escape(p?.exercise), set = p && progress(p);
   const note = feedback?`<p class="feedback">${escape(feedback)}</p>`:'';
   feedback = '';
   switch(c.phase){
-    case 'ready':return frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${p.exerciseId===demo.exerciseId?setup:`<div class="setup"><span>${escape(p.setup)}</span></div>`}<div class="load"><strong class="lab">Target</strong><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`);
+    case 'ready':
+      frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${p.exerciseId===demo.exerciseId?setup:`<div class="setup"><span>${escape(p.setup)}</span></div>`}<div class="load"><div class="flex target-heading"><strong class="lab">Target</strong>${c.lineup?button('adjust','Adjust','adjust'):''}</div><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}<div id="target-copy"></div>${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`);
+      placeReadySlip();fillTargetSlip();return;
     case 'active':return frame(`<strong class="lab">Lifting · ${set}</strong><h1>${name}</h1>${clock('Set elapsed')}<p>Target: ${escape(target(p))}</p>${issue}${button('end','End set')}`);
     case 'confirm':
       frame(`<h1>Confirm set</h1><p>${name} · ${set} · ${duration(c.ended-c.started)}</p><div class="values">${input('kg','Actual kg','decimal')}${input('reps','Reps','numeric')}</div><p>Plan: ${escape(target(p))}</p>${issue}${button('commit','Log set →')}${button('cancel','Back to set','link')}`);
@@ -60,7 +85,8 @@ function floor(fresh=false,reconciled=false){
     case 'rest': {
       const r = c.result;
       const last = plannedSet(c,savedSetId(c));
-      return frame(`<h1>Rest</h1>${clock('Elapsed · No auto-stop')}<p>${c.lineup?escape(label(last))+'<br>':escape(last.exercise)+' · '}${actual(r)}${reconciled?'':' saved'}</p>${!reconciled&&title(r)?`<div class="card gold"><div class="award" ${fresh?'':'style="animation:none"'}>${trophy}${title(r)}</div>${r.weight?`<div class="row"><span>Weight PR · ${r.kg} kg<small>Previous best ${r.best.kg} kg</small></span></div>`:''}${r.volume?`<div class="row"><span>Set volume PR · ${r.total} kg<small>${r.kg} × ${r.reps} · Previous best ${r.best.total} kg</small></span></div>`:''}</div>`:''}${c.lineup?`<h2>${p?'Next: '+escape(label(p)):'Ready to finish'}</h2>`:''}${issue}${button('stop','Stop rest')}${c.lineup?queueButton():'<p>All sets logged · Finish when ready</p>'}`);
+      frame(`<h1>Rest</h1>${clock('Elapsed · No auto-stop')}<p>${c.lineup?escape(label(last))+'<br>':escape(last.exercise)+' · '}${actual(r)}${reconciled?'':' saved'}</p>${!reconciled&&title(r)?`<div class="card gold"><div class="award" ${fresh?'':'style="animation:none"'}>${trophy}${title(r)}</div>${r.weight?`<div class="row"><span>Weight PR · ${r.kg} kg<small>Previous best ${r.best.kg} kg</small></span></div>`:''}${r.volume?`<div class="row"><span>Set volume PR · ${r.total} kg<small>${r.kg} × ${r.reps} · Previous best ${r.best.total} kg</small></span></div>`:''}</div>`:''}${c.lineup?`<h2>${p?'Next: '+escape(label(p)):'Ready to finish'}</h2>`:''}${issue}${c.lineup?`<div class="rest-actions">${button('stop','Stop rest')}${queueButton()}</div>`:`${button('stop','Stop rest')}<p>All sets logged · Finish when ready</p>`}<div id="target-copy"></div>`);
+      if (!reconciled) fillTargetSlip();return;
     }
     case 'finish':return frame(`<h1>Finish workout?</h1>${note}${record(c,reconciled)}${issue}${queueButton()}${button('finish','Finish & save')}`);
   }
@@ -73,32 +99,56 @@ function record(session,quiet=false){
   const awards = r => !quiet&&title(r)?`<div class="row">${trophy}${r.weight&&r.volume?'Weight + set volume PRs':title(r)}</div>`:'';
   return `<p>${escape(session.plan.name)} · ${escape(session.plan.gym)}<br>${date(session.start)}</p><div class="card gold"><strong class="lab">${session.end?duration(session.end-session.start)+' · ':''}Total volume</strong><b class="totals">${volumeUnits/100} kg</b><p>${rows.length} exercise${rows.length===1?'':'s'} · ${results.length} set${results.length===1?'':'s'} logged · ${skipped} skipped</p>${session.lineup?'':results.map(awards).join('')}</div>${rows.map(row=>`<h2>${escape(row.exercise)}</h2><div class="card result">${row.slots.map(slot=>{
     const r = session.results?.[slot.id];
-    return `<div class="row"><span>Set ${slot.number}</span><strong${r?' class="logged-actual"':''}>${r?actual(r):'Skipped'}</strong></div>${r&&session.lineup?awards(r):''}`;
+    const adjusted = session.overrides?.[slot.id];
+    return `<div class="row"><span>Set ${slot.number}${adjusted?`<small>Plan: ${target(adjusted)}</small>`:''}</span><strong${r?' class="logged-actual"':''}>${r?actual(r):'Skipped'}</strong></div>${r&&session.lineup?awards(r):''}`;
   }).join('')}</div>`).join('')}`;
 }
 function entry(r,open=false){return `<details${open?' open':''}><summary><span>${escape(r.plan.name)} · ${escape(r.plan.gym)}<small>${date(r.start)}</small></span></summary><div class="record">${record(r,open)}</div></details>`;}
 function historyView(saved){frame(`<h1>History</h1>${saved?entry(saved,true):log.map(r=>entry(r)).join('')||'<p>No finished workouts yet.</p>'}${issue}`,false);}
 
 const canQueue = () => c?.lineup && ['ready','rest','finish'].includes(c.phase);
+function restDock(p) {
+  return `<div class="dock"><div><b>Rest <span role="timer" aria-live="off"></span></b><small>${p?'Next: '+escape(label(p)):'No sets left'}</small></div>${button('stop','Stop rest')}</div>`;
+}
 function renderSheet(kind){
   const p = plan();
+  if (kind==='adjust') {
+    editSlot = p.id;
+    const sourceRow = !c.sourceBlocked && c.source?.rows.find(row=>row.key===c.lineup.find(row=>row.id===p.occurrenceId).sourceKey);
+    const original = sourceRow?.slots?.find(slot=>slot.key===p.sourceKey);
+    frame(`<h1>Adjust target</h1><p>${escape(label(p))} · This workout only</p><div class="values">${input('kg','Target kg','decimal')}${input('reps','Target reps','numeric')}</div>${original?`<p>Template: ${target(original)}. You can update it separately.</p>`:''}${issue}${button('apply','Apply to this set')}`,true,'','adjust');
+    $('#kg').value=p.targetKg;$('#reps').value=p.targetReps;
+    return;
+  }
+  if (kind==='review') {
+    const offer = templateOffer(c,'order');
+    const panel = c.sourceBlocked ? `<h1>Save this order?</h1>${copyConflict('order',c.sourceBlocked)}${button('continue-review','Continue workout','link')}` :
+      offer ? orderReview(c,offer) : `<h1>Save this order?</h1><p>There’s no order change to save.</p>${button('continue-review','Continue workout','link')}`;
+    frame(`${panel}${issue}${c.phase==='rest'?restDock(p):''}`,true,'','review');
+    presented=offer;
+    return;
+  }
   if (kind==='skip') {
     const row = c.lineup.find(row=>row.id===p.occurrenceId);
     const remaining = row.slots.filter(slot=>!c.marks[slot.id]).map(slot=>slot.number).join(', ');
     return frame(`<h1>Skip ${escape(p.exercise)}?</h1><p>Sets ${remaining} will be marked skipped. Logged sets stay put.</p><p>You can return from Set queue before finishing.</p>${issue}${button('keep','Keep exercise')}${button('omit','Skip exercise','queueBtn')}`,true,'','skip');
   }
   const rest = c.phase==='rest';
-  frame(`<div class="board"><div class="coach"><div class="banner"><h1>Set queue</h1><img src="spot.svg" alt=""></div><p><b>This workout only.</b> Template unchanged.</p><p>Tap a set to ${rest?'line it up for after rest':'switch or return'}.</p>${issue}</div><ol>${strips(c)}</ol><div class="dock">${rest?`<div><b>Rest <span role="timer" aria-live="off"></span></b><small>${p?'Next: '+escape(label(p)):'No sets left'}</small></div>${button('stop','Stop rest')}`:button('close',p?'Back to set →':'Review workout →')}</div></div>`,true,'','queue');
+  const order = templateOffer(c,'order');
+  const coach = c.orderDecision==='saved' ? `<p>${receipt('Template order saved',freshReceipt)}</p>` :
+    '<p><b>This workout only.</b> Template unchanged.</p>';
+  freshReceipt=false;
+  frame(`<div class="board"><div class="coach"><div class="banner"><h1>Set queue</h1><img src="spot.svg" alt=""></div>${coach}${order?button('review','Review order for next time →','outline'):''}<p>Tap a set to ${rest?'line it up for after rest':'switch or return'}.</p>${issue}</div><ol>${strips(c)}</ol>${rest?restDock(p):`<div class="dock">${button('close',p?'Back to set →':'Review workout →')}</div>`}</div>`,true,'','queue');
 }
 
 function openSheet(kind){
   history.pushState({spottr:kind,session:c.id},'');
   renderSheet(kind);
 }
-function closeSheet(focus=sheet){
+function closeSheet(focus=sheet,steps=1){
   if (closingSheet) return;
   returnFocus=focus;
-  if (history.state?.spottr===sheet) {closingSheet=true;history.back();}
+  if (history.state?.spottr===sheet) {closingSheet=true;history.go(-steps);}
 }
 
 history.scrollRestoration='manual';
@@ -106,20 +156,20 @@ history.replaceState({spottr:'home'},'');
 async function navigate(){
   if (busy) {pendingNavigation=true;return;}
   const state = history.state;
-  const focus = state?.spottr==='floor' && (returnFocus ?? sheet);
+  const focus = returnFocus ?? (state?.spottr==='floor' || state?.spottr==='queue' && sheet==='review' ? sheet : undefined);
   returnFocus = undefined;
   closingSheet = false;
   if (state?.spottr==='home' || !state?.session) return advance('home');
   lock(true);
   try {
     await draftWrites;
-    ({current:c,history:log}=await store.read());
+    ({current:c,history:log,template:future}=await store.read());
     if (c?.id!==state.session) {
       history.replaceState({spottr:'home'},'');
       return home();
     }
-    if (canQueue() && (state.spottr==='queue' || state.spottr==='skip' && c.phase==='ready')) return renderSheet(state.spottr);
-    floor();
+    if (canQueue() && (['queue','review'].includes(state.spottr) || ['skip','adjust'].includes(state.spottr) && c.phase==='ready')) renderSheet(state.spottr);
+    else floor();
     if (focus && focus!=='heading') $('#'+focus)?.focus();
   } catch { alertUser('Could not open progress on this device. Try again.'); }
   finally {lock(false);}
@@ -154,10 +204,11 @@ async function updateQueue(action,detail,control){
   $('#status').textContent='';
   try {
     await draftWrites;
+    await copyWrite;
     const changed = await store.change(c,action,detail);
     if (changed.stale) {
       const previousId = c.id;
-      ({current:c,history:log}=await store.read());
+      ({current:c,history:log,template:future}=await store.read());
       if (c?.id!==previousId) {
         history.replaceState({spottr:'home'},'');
         home();
@@ -193,7 +244,7 @@ async function updateQueue(action,detail,control){
         `${label(p)} skipped. Return from Set queue.`:action==='skip-exercise'?`${p.exercise} remaining sets skipped.`:'';
       if (action.startsWith('skip-')) feedback = news;
       $('#status').textContent=news;
-      if (origin) closeSheet('heading');
+      if (origin) closeSheet('heading',origin==='review'?2:1);
       else floor();
     }
   } catch {
@@ -251,9 +302,10 @@ async function advance(action) {
   lock(true);
   try {
     await draftWrites;
+    await copyWrite;
     if (action === 'home' || action === 'history' || action === 'open') {
       if (action === 'home' && c?.phase === 'confirm' && $('#commit')) await store.change(c,'draft',c.draft);
-      ({current:c,history:log} = await store.read());
+      ({current:c,history:log,template:future} = await store.read());
       if (action === 'home') {history.replaceState({spottr:'home'},'');return home();}
       if (action === 'history') return historyView();
       c ??= await store.start();
@@ -269,12 +321,103 @@ async function advance(action) {
   } finally { lock(false); }
 }
 
+function clearValidation() {
+  for (const field of document.querySelectorAll('input')) field.removeAttribute('aria-invalid');
+  $('#notice').textContent='';
+}
+
+function checkValues(draft) {
+  const {invalid} = validate(draft);
+  if (!invalid) return true;
+  const field = $('#'+invalid);
+  field.setAttribute('aria-invalid','true');
+  alertUser(invalid==='kg'?'Enter 0.01 to 999.99 kg, up to two decimal places.':'Enter 1 to 999 whole reps.');
+  field.focus();
+  return false;
+}
+
+async function applyTarget() {
+  const values = {kg:$('#kg').value,reps:$('#reps').value};
+  if (!checkValues(values)) return;
+  lock(true);
+  try {
+    const result = await store.change(c,'adjust',{slotId:editSlot,values});
+    if (result.stale) {
+      feedback='Workout changed in another view.';
+      return closeSheet('heading');
+    }
+    const changed = c.revision!==result.session.revision;
+    c = result.session;
+    if (changed) $('#status').textContent='Today’s target applied. Template unchanged.';
+    closeSheet('adjust');
+  } catch {
+    alertUser('Target not applied. Try again.');
+  } finally {lock(false);}
+}
+
+function chooseTemplate(accept,button) {
+  if (copyWrite || !presented) return;
+  const expected = c, offer = presented, state = history.state?.spottr;
+  const controls = [$('#save-template'),$('#keep-template')];
+  const error = $('#copy-error');
+  const original = controls[0].textContent;
+  controls.forEach(b=>b.setAttribute('aria-disabled','true'));
+  const status = accept?'Saving template…':'Keeping template…';
+  button.textContent=status;
+  $('#status').textContent=status;
+  copyWrite = (async () => {
+    const onScreen = () => error.isConnected && history.state?.spottr===state;
+    try {
+      const changed = await store.decide(expected,offer,accept);
+      if (!onScreen()) return;
+      if (changed.stale) {
+        // Never retry consent captured against a different workout revision.
+        if (!busy) {
+          await navigate();
+          $('#status').textContent='Workout changed in another view. Template not updated.';
+          if (history.state?.spottr===state) alertUser('Workout changed in another view. Review before making changes.');
+        }
+        return;
+      }
+      if (c===expected) c=changed.session;
+      if (busy) return; // Stop/Start/etc. already owns the next render.
+      if (changed.conflict) {
+        if (offer.kind==='order') renderSheet('review');
+        else fillTargetSlip();
+        $('#copy-receipt')?.focus();
+        $('#status').textContent=changed.conflict==='missing'?'No matching template slot.':'Template changed elsewhere.';
+      } else {
+        $('#status').textContent=accept ? `Template ${offer.kind==='order'?'order':'target'} saved.` : 'Template not updated.';
+        freshReceipt=accept;
+        if (offer.kind==='order') closeSheet(accept?'copy-receipt':'heading');
+        else {
+          fillTargetSlip();
+          $('#copy-receipt')?.focus();
+        }
+      }
+    } catch {
+      if (!onScreen() || busy) return;
+      $('#status').textContent='';
+      error.className='problem';
+      error.innerHTML=accept?scopeNote(offer.kind):'Choice not saved. Try again or continue the workout.';
+      controls[0].textContent=accept?'Retry template save':original;
+      if (!accept) button.textContent=offer.kind==='order'?'Keep today only':'Keep template';
+      button.focus();
+    } finally {
+      if (button.textContent===status) button.textContent=button===controls[0]?original:offer.kind==='order'?'Keep today only':'Keep template';
+      controls.forEach(b=>b.removeAttribute('aria-disabled'));
+      if ($('#status').textContent===status) $('#status').textContent='';
+      copyWrite=undefined;
+    }
+  })();
+}
+
 function edit(){
+  if (sheet==='adjust') {clearValidation();return;}
   const draft = {kg:$('#kg').value, reps:$('#reps').value};
   const session = c;
   c.draft = draft;
-  for(const field of document.querySelectorAll('input'))field.removeAttribute('aria-invalid');
-  $('#notice').textContent='';$('#commit').textContent='Log set →';
+  clearValidation();$('#commit').textContent='Log set →';
   draftWrites = draftWrites.then(async () => {
     if ((await store.change(session,'draft',draft)).stale) throw new Error('Workout changed');
   }).catch(() => {
@@ -285,20 +428,14 @@ function edit(){
 async function commit(action){
   const set = action === 'commit';
   const draft = c.draft;
-  if (set) {
-    const {invalid} = validate(draft);
-    if (invalid) {
-      const field=$('#'+invalid);field.setAttribute('aria-invalid','true');
-      alertUser(invalid==='kg'?'Enter 0.01 to 999.99 kg, up to two decimal places.':'Enter 1 to 999 whole reps.');
-      field.focus();return;
-    }
-  }
+  if (set && !checkValues(draft)) return;
   lock(true);
   const keyButton=$('#'+action);$('#notice').textContent='';
   keyButton.textContent=set?'Saving set…':'Saving workout…';$('#status').textContent=keyButton.textContent;
   let saved;
   try {
     await draftWrites;
+    await copyWrite;
     saved = await store.change(c,action,draft);
     if (saved.stale) throw new Error('Workout changed');
   } catch {
@@ -329,7 +466,10 @@ document.addEventListener('click',e=>{
   if(id){const field=$('#'+id);const value=Number(field.value.replace(',','.'))||0;field.value=Math.round((value+Number(b.dataset.step)*(id==='kg'?2.5:1))*100)/100;edit();$('#status').textContent=field.value+' '+id;return;}
   switch(b.id){
     case 'retry-boot':return boot();
-    case 'queue':case 'skip':return openSheet(b.id);
+    case 'queue':case 'skip':case 'review':case 'adjust':return openSheet(b.id);
+    case 'continue-review':return closeSheet('heading');
+    case 'apply':return applyTarget();
+    case 'save-template':case 'keep-template':return chooseTemplate(b.id==='save-template',b);
     case 'back':case 'keep':case 'close':return closeSheet();
     case 'pass':return updateQueue('skip-set',undefined,b);
     case 'omit':return updateQueue('skip-exercise',undefined,b);
@@ -347,7 +487,7 @@ async function boot() {
   lock(true);
   try {
     store ??= await openWorkoutStore();
-    ({current:c,history:log}=await store.read());
+    ({current:c,history:log,template:future}=await store.read());
     home();
   } catch {
     frame(`<h1>Spottr</h1>${issue}${button('retry-boot','Try again')}`,false,'home');

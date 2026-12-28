@@ -1,0 +1,37 @@
+/* S02b carbon slip: scoped to the production floor and queue coach. */
+.floor .load .target-heading{justify-content:center;gap:16px;font:inherit;letter-spacing:normal}
+.floor .load:has(.adjust){padding-block:8px}
+.floor .adjust,.stub .actions button,.coach .outline{background:white;border:2px solid;border-radius:12px;padding:7px 12px}
+.coach .outline{color:var(--blue);width:100%;margin-top:10px}
+.stub{background:#edf2ff;border-radius:18px;border-top:2px dashed var(--blue);padding:14px;display:grid;gap:9px;overflow-wrap:anywhere}
+.stub .lab{color:var(--blue);text-wrap:balance}.stub h2{font-size:21px}.floor .stub p{font-size:15px;text-align:left}
+.pair{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:19px;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+.pair strong{background:var(--sun);padding:3px 6px;transform:rotate(-2deg)}
+.stub .actions{display:flex;flex-wrap:wrap;gap:8px}.stub .actions button{flex:1 1 auto}
+.stub .actions .link{background:none;border:none;color:var(--ink)}
+.stamp{justify-self:start;display:inline-block;border:3px double var(--blue);color:var(--blue);font-weight:900;padding:6px 10px;transform:rotate(-2deg)}
+.stamp.fresh{animation:stamp .21s ease-out}@keyframes stamp{from{transform:scale(1.09) rotate(-6deg);opacity:.4}}
+#copy-receipt:focus-visible,#copy-error:focus-visible,.floor:has(#apply) input:focus-visible{outline:4px solid #a42376;outline-offset:2px}
+.stub .problem{font-size:16px}.stub .problem span{display:block;font-weight:400}.stub #copy-error:empty,#target-copy:empty{display:none}
+.review{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;overflow-wrap:anywhere}
+.review th,.review td{padding:9px 4px;border-bottom:1px solid var(--line)}
+.review thead th{font-size:12px;text-transform:uppercase;letter-spacing:.07em}.review tr>:first-child{width:3ch}
+.review .moved td:last-child span{background:var(--sun);padding:2px 4px;font-weight:900;box-decoration-break:clone}
+.floor .wrap:has(.rest-actions){gap:10px}.floor .wrap:has(.rest-actions) .award{text-wrap:balance}
+.floor .wrap:has(.rest-actions) .clock div{font-size:clamp(50px,15vw,78px)}.floor .wrap:has(.rest-actions) .clock .long{font-size:clamp(40px,13vw,64px)}
+.rest-actions{display:flex;align-items:stretch;gap:8px;position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:2;background:var(--paper);box-shadow:0 -7px 11px -9px #18191d44}
+.rest-actions .btn{flex:1;min-width:0}.rest-actions .queueBtn{flex:none;padding-inline:10px}
+.template-review .dock{position:sticky;align-self:auto;flex-direction:row;align-items:center}
+#target-copy button,.template-review .stub button{scroll-margin-block:88px}
+.floor .values>div{min-width:0}
+@media(max-width:355px){.stub{padding:10px}.stub .lab{letter-spacing:.02em}.floor .wrap:has(.rest-actions) .award{font-size:20px}.load:has(.adjust)>div:last-child{font-size:34px}.review{font-size:14px}.rest-actions .queueBtn{font-size:14px}}
+@media(max-height:600px){
+  .floor .wrap:has(.rest-actions){gap:8px}
+  .floor .wrap:has(.rest-actions) .clock{padding-block:9px}
+  .floor .wrap:has(.rest-actions) .gold .row{padding-block:7px}
+  .floor .wrap:has(.rest-actions)>h2{font-size:20px}
+  .template-review .wrap{gap:8px}
+  .template-review .review th,.template-review .review td{padding-block:6px}
+  .template-review .stub .actions button{flex:1 1 0;min-width:44px;padding-inline:5px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){.stub button:hover,.stub button:active,.adjust:hover,.adjust:active,.outline:hover,.outline:active{transform:none!important}}
