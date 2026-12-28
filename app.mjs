@@ -5,7 +5,7 @@ import {escape, label, strips} from './queue.mjs';
 const $ = selector => document.querySelector(selector);
 let store, c, log = [], busy = false;
 let draftWrites = Promise.resolve();
-let sheet, feedback='', pendingNavigation=false, returnFocus;
+let sheet, feedback='', pendingNavigation=false, returnFocus, closingSheet=false;
 const target = p => `${p.targetKg} kg × ${p.targetReps} reps`;
 const plan = () => plannedSet(c);
 const progress = p => `Set ${p.number} of ${p.count}`;
@@ -69,11 +69,11 @@ function record(session,quiet=false){
   const rows = session.lineup ? orderedExercises(session) : [{exercise:session.plan.exercise,slots:[{id:session.setId,number:1}]}];
   const results = Object.values(session.results ?? {});
   const skipped = Object.values(session.marks ?? {}).filter(mark=>mark==='skipped').length;
-  const grams = results.reduce((sum,r)=>sum+Math.round(r.total*100),0);
+  const volumeUnits = results.reduce((sum,r)=>sum+Math.round(r.total*100),0);
   const awards = r => !quiet&&title(r)?`<div class="row">${trophy}${r.weight&&r.volume?'Weight + set volume PRs':title(r)}</div>`:'';
-  return `<p>${escape(session.plan.name)} · ${escape(session.plan.gym)}<br>${date(session.start)}</p><div class="card gold"><strong class="lab">${session.end?duration(session.end-session.start)+' · ':''}Total volume</strong><b class="totals">${grams/100} kg</b><p>${rows.length} exercise${rows.length===1?'':'s'} · ${results.length} set${results.length===1?'':'s'} logged · ${skipped} skipped</p>${session.lineup?'':results.map(awards).join('')}</div>${rows.map(row=>`<h2>${escape(row.exercise)}</h2><div class="card result">${row.slots.map(slot=>{
+  return `<p>${escape(session.plan.name)} · ${escape(session.plan.gym)}<br>${date(session.start)}</p><div class="card gold"><strong class="lab">${session.end?duration(session.end-session.start)+' · ':''}Total volume</strong><b class="totals">${volumeUnits/100} kg</b><p>${rows.length} exercise${rows.length===1?'':'s'} · ${results.length} set${results.length===1?'':'s'} logged · ${skipped} skipped</p>${session.lineup?'':results.map(awards).join('')}</div>${rows.map(row=>`<h2>${escape(row.exercise)}</h2><div class="card result">${row.slots.map(slot=>{
     const r = session.results?.[slot.id];
-    return `<div class="row"><span>Set ${slot.number}</span><strong>${r?actual(r):'Skipped'}</strong></div>${r&&session.lineup?awards(r):''}`;
+    return `<div class="row"><span>Set ${slot.number}</span><strong${r?' class="logged-actual"':''}>${r?actual(r):'Skipped'}</strong></div>${r&&session.lineup?awards(r):''}`;
   }).join('')}</div>`).join('')}`;
 }
 function entry(r,open=false){return `<details${open?' open':''}><summary><span>${escape(r.plan.name)} · ${escape(r.plan.gym)}<small>${date(r.start)}</small></span></summary><div class="record">${record(r,open)}</div></details>`;}
@@ -95,20 +95,20 @@ function openSheet(kind){
   history.pushState({spottr:kind,session:c.id},'');
   renderSheet(kind);
 }
-function closeSheet(focus=sheet){returnFocus=focus; history.back();}
+function closeSheet(focus=sheet){
+  if (closingSheet) return;
+  returnFocus=focus;
+  if (history.state?.spottr===sheet) {closingSheet=true;history.back();}
+}
 
 history.scrollRestoration='manual';
 history.replaceState({spottr:'home'},'');
 async function navigate(){
   if (busy) {pendingNavigation=true;return;}
   const state = history.state;
-  if (state?.spottr==='floor' && sheet && c && state.session===c.id) {
-    const focus = returnFocus ?? sheet;
-    returnFocus = undefined;
-    floor();
-    if (focus!=='heading') $('#'+focus)?.focus();
-    return;
-  }
+  const focus = state?.spottr==='floor' && (returnFocus ?? sheet);
+  returnFocus = undefined;
+  closingSheet = false;
   if (state?.spottr==='home' || !state?.session) return advance('home');
   lock(true);
   try {
@@ -120,12 +120,13 @@ async function navigate(){
     }
     if (canQueue() && (state.spottr==='queue' || state.spottr==='skip' && c.phase==='ready')) return renderSheet(state.spottr);
     floor();
+    if (focus && focus!=='heading') $('#'+focus)?.focus();
   } catch { alertUser('Could not open progress on this device. Try again.'); }
   finally {lock(false);}
 }
 addEventListener('popstate',navigate);
 addEventListener('keydown',event=>{
-  if (event.key==='Escape' && sheet && !busy) {event.preventDefault();closeSheet();}
+  if (event.key==='Escape' && sheet && !busy && !closingSheet) {event.preventDefault();closeSheet();}
 });
 
 function stripPositions(){
@@ -251,7 +252,7 @@ async function advance(action) {
   try {
     await draftWrites;
     if (action === 'home' || action === 'history' || action === 'open') {
-      if (action === 'home' && c?.phase === 'confirm' && $('#kg')) await store.change(c,'draft',c.draft);
+      if (action === 'home' && c?.phase === 'confirm' && $('#commit')) await store.change(c,'draft',c.draft);
       ({current:c,history:log} = await store.read());
       if (action === 'home') {history.replaceState({spottr:'home'},'');return home();}
       if (action === 'history') return historyView();
@@ -321,7 +322,7 @@ async function commit(action){
 }
 document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!busy)edit()});
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button');if(!b||busy||b.disabled||b.getAttribute('aria-disabled')==='true')return;
+  const b=e.target.closest('button');if(!b||busy||closingSheet||b.disabled||b.getAttribute('aria-disabled')==='true')return;
   if (b.dataset.move) return updateQueue('move',{id:b.dataset.occurrence,direction:Number(b.dataset.move)},b);
   if (b.dataset.slot) return updateQueue('select',{id:b.dataset.slot},b);
   const id=b.dataset.field;
@@ -332,7 +333,7 @@ document.addEventListener('click',e=>{
     case 'back':case 'keep':case 'close':return closeSheet();
     case 'pass':return updateQueue('skip-set',undefined,b);
     case 'omit':return updateQueue('skip-exercise',undefined,b);
-    case 'stop':return sheet==='queue'?updateQueue('stop',undefined,b):advance('stop');
+    case 'stop':return c.lineup?updateQueue('stop',undefined,b):advance('stop');
     case 'home':case 'history':case 'open':case 'start':case 'end':case 'cancel':return advance(b.id);
     case 'commit':case 'finish':return commit(b.id);
     case 'continue-saved':return continueSaved();

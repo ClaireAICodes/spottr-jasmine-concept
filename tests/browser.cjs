@@ -5,7 +5,8 @@ const {createServer} = require('node:http');
 const {readFile, mkdir} = require('node:fs/promises');
 const {join, extname, resolve} = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const evidence = process.env.S01_EVIDENCE;
+const evidence = process.env.SPOTTR_EVIDENCE || process.env.S01_EVIDENCE;
+const {exerciseQueue} = require('./queue-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
 const mime = {'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
@@ -56,6 +57,13 @@ async function abortNext(page, method, storeName, key) {
       return result;
     };
   },{method,storeName,key});
+}
+
+// S01 checks still exercise the first set; explicitly skip the other planned slots.
+async function finishLineup(page) {
+  const click = id => page.locator('#'+id).click();
+  for (let i=0;i<4;i++) {await click('skip');await click('omit');}
+  await page.locator('#finish').waitFor();
 }
 
 (async () => {
@@ -157,7 +165,7 @@ async function abortNext(page, method, storeName, key) {
           assert.notEqual(await $('[role=timer]').innerText(),'00:00');
           assert.equal(await $('.award').evaluate(el => getComputedStyle(el).animationName),'none');
         }
-        await click('stop'); await wait('#finish');
+        await click('stop'); await finishLineup(page);
         if (name === 'weight-finish-retry') await abortNext(page,'delete','meta','active');
         await click('finish');
         if (name === 'weight-finish-retry') {
@@ -172,8 +180,8 @@ async function abortNext(page, method, storeName, key) {
         await click('history'); await wait('summary');
         assert.equal(await $('details').count(),1);
         await $('summary').click();
-        assert.deepEqual(await $('.result strong').allInnerTexts(),[`${Number(kg)} kg × ${reps} reps`]);
-        assert.match(await $('.record').innerText(),/1 set logged · 0 skipped/);
+        assert.deepEqual(await $('.logged-actual').allInnerTexts(),[`${Number(kg)} kg × ${reps} reps`]);
+        assert.match(await $('.record').innerText(),/1 set logged · 9 skipped/);
         if (retry) {
           assert.match(await $('.record').innerText(),/742.5 kg/);
           assert.match(await $('.record').innerText(),/Weight \+ set volume PRs/);
@@ -183,7 +191,7 @@ async function abortNext(page, method, storeName, key) {
           await click('home'); await click('open'); await click('start'); await click('end');
           await $('#kg').fill(kg); await $('#reps').fill(reps); await click('commit'); await wait('#stop');
           assert.equal(await $('.award').count(),0);
-          await click('stop'); await click('finish'); await click('history');
+          await click('stop'); await finishLineup(page); await click('finish'); await click('history');
           await page.waitForFunction(() => document.querySelectorAll('details').length === 2);
         }
         assert.deepEqual(errors,[]);
@@ -193,8 +201,9 @@ async function abortNext(page, method, storeName, key) {
     const shared = await browser.newContext();
     try {
       const [first, second] = await Promise.all([shared.newPage(),shared.newPage()]);
-      await Promise.all([first.goto(url),second.goto(url)]);
+      await first.goto(url);
       await first.waitForFunction(() => !!navigator.serviceWorker.controller);
+      await second.goto(url);
       await shared.setOffline(true);
       for (const page of [first,second]) assert.equal((await page.reload()).fromServiceWorker(),true);
       await Promise.all([first,second].map(p => p.locator('#open').click()));
@@ -215,13 +224,13 @@ async function abortNext(page, method, storeName, key) {
       await second.locator('#stop').waitFor();
       assert.equal(await second.locator('.award').evaluate(el => getComputedStyle(el).animationName),'none');
       assert.equal(await second.locator('#status').innerText(),'');
-      await first.locator('#stop').click();
+      await first.locator('#stop').click(); await finishLineup(first);
       await second.reload(); await second.locator('#open').click();
       await Promise.all([first,second].map(p => p.locator('#finish').click()));
       await second.locator('#history').click();
       await second.locator('summary').click();
       assert.equal(await second.locator('details').count(),1);
-      assert.deepEqual(await second.locator('.result strong').allInnerTexts(),['82.5 kg × 9 reps']);
+      assert.deepEqual(await second.locator('.logged-actual').allInnerTexts(),['82.5 kg × 9 reps']);
       console.log('two-tab-idempotent-retries PASS');
     } finally { await shared.close(); }
     const cases = [['75','9','Rest'],['82.50','8','Finish workout?'],['75.00','9','History']];
@@ -248,7 +257,7 @@ async function abortNext(page, method, storeName, key) {
         await click(a,'commit'); await a.locator('#stop').waitFor();
         assert.match(await a.locator('main').innerText(),/82\.5 kg × 9 reps saved/);
         if (destination === 'History') {
-          await click(a,'stop'); await click(a,'finish');
+          await click(a,'stop'); await finishLineup(a); await click(a,'finish');
           await a.getByRole('heading',{name:'Nice work!'}).waitFor();
         }
         await click(b,'commit');
@@ -265,7 +274,7 @@ async function abortNext(page, method, storeName, key) {
         assert.ok(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.match(await b.locator('.demo').innerText(),/Offline/);
         if (evidence && kg === '75') await b.screenshot({path:join(evidence,'phone-conflicting-actuals.png'),fullPage:true});
-        if (destination.startsWith('Finish')) await click(a,'stop');
+        if (destination.startsWith('Finish')) {await click(a,'stop');await finishLineup(a);}
         for (const control of [b.getByLabel('Your kg'),b.getByLabel('Your reps'),action]) {
           await b.keyboard.press('Tab');
           assert.equal(await control.evaluate(el => el === document.activeElement),true);
@@ -289,17 +298,18 @@ async function abortNext(page, method, storeName, key) {
         assert.equal(await b.locator('#status').innerText(),'');
         if (destination === 'Rest') {
           assert.ok(await b.locator('[role=timer]').innerText() >= '00:02');
-          await click(b,'stop');
+          await click(b,'stop'); await finishLineup(b);
         }
         if (destination !== 'History') { await click(b,'finish'); await click(b,'history'); await b.locator('summary').click(); }
         assert.equal(await b.locator('details[open]').count(),1);
         assert.equal(await b.locator('details').count(),1);
-        assert.deepEqual(await b.locator('.result strong').allInnerTexts(),['82.5 kg × 9 reps']);
+        assert.deepEqual(await b.locator('.logged-actual').allInnerTexts(),['82.5 kg × 9 reps']);
         assert.match(await b.locator('.record').innerText(),/742\.5 kg/);
         assert.deepEqual(errors,[]);
         console.log(`two-tab-offline-conflict ${kg} × ${reps} → ${destination} PASS`);
       } finally { await ctx.close(); }
     }
-    console.log(`${journeys.length + 1 + cases.length} Chromium journeys passed`);
+    console.log(`${journeys.length + 1 + cases.length} S01 regression journeys passed`);
+    await exerciseQueue({browser,url,evidence,abortNext});
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());
