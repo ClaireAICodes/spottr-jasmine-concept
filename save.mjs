@@ -1,6 +1,9 @@
-import {comparison, newSession, plannedSet, records, savedSetId, transition, validate} from './workout.mjs';
+import {comparison, defaultTemplate, demo, newSession, plannedSet, records, savedSetId, transition, validate} from './workout.mjs';
+import {adjustTarget, decideTemplate, usableTemplate} from './template.mjs';
 
 const stores = ['meta','sessions','sets'];
+const templateKey = `template:${demo.templateId}`;
+const initialized = `${templateKey}:initialized`;
 const request = req => new Promise((resolve,reject) => {
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
@@ -54,6 +57,11 @@ export async function openWorkoutStore() {
     })));
     return {...session, results, result:results[last]};
   }
+  async function readTemplate(meta) {
+    const current = await request(meta.get(templateKey));
+    if (current !== undefined || await request(meta.get(initialized))) return current;
+    return defaultTemplate();
+  }
   return {
     readSaved: (id,setId) => run('readonly', async (_meta,sessions,sets) => {
       const session = await request(sessions.get(id));
@@ -65,15 +73,34 @@ export async function openWorkoutStore() {
       const current = id ? await attach(await request(sessions.get(id)),sets) : undefined;
       const completed = (await request(sessions.getAll())).filter(s => s.phase === 'completed');
       completed.sort((a,b) => b.start-a.start || b.end-a.end);
-      return {current, history:await Promise.all(completed.map(s => attach(s,sets)))};
+      return {current, history:await Promise.all(completed.map(s => attach(s,sets))), template:await readTemplate(meta)};
     }),
     start: () => run('readwrite', async (meta,sessions,sets) => {
       const existing = await request(meta.get('active'));
       if (existing) return attach(await request(sessions.get(existing)),sets);
-      const session = newSession(crypto.randomUUID(),Date.now());
+      const source = await readTemplate(meta);
+      if (!(await request(meta.get(initialized)))) {
+        if (await request(meta.get(templateKey)) === undefined) await request(meta.put(source,templateKey));
+        await request(meta.put(true,initialized));
+      }
+      const session = newSession(crypto.randomUUID(),Date.now(),undefined,usableTemplate(source)&&source.id===demo.templateId?source:undefined);
       await request(sessions.add(session));
       await request(meta.put(session.id,'active'));
       return session;
+    }),
+    decide: (expected, offer, accept) => run('readwrite', async (meta,sessions,sets) => {
+      if (await request(meta.get('active')) !== expected.id) return {stale:true};
+      const current = await request(sessions.get(expected.id));
+      if (!current || current.revision!==expected.revision || current.phase!==expected.phase ||
+          current.source?.id!==expected.source?.id || current.source?.revision!==expected.source?.revision) return {stale:true};
+      const durable = await attach(current,sets);
+      const result = decideTemplate(durable,await request(meta.get(templateKey)),offer,accept);
+      if (result.stale) return result;
+      if (result.template) await request(meta.put(result.template,templateKey));
+      // Results belong to the append-only set store, never to the session record.
+      const {result:_last,results:_all,...next} = result.session;
+      await request(sessions.put(next));
+      return result;
     }),
     change: (expected,action,draft) => run('readwrite', async (meta,sessions,sets) => {
       const current = await request(sessions.get(expected.id));
@@ -99,6 +126,8 @@ export async function openWorkoutStore() {
       if (action === 'draft') {
         if (current.phase !== 'confirm') throw new Error('Draft phase ended');
         next = {...current,draft};
+      } else if (action === 'adjust') {
+        next = adjustTarget(current,draft.slotId,draft.values);
       } else {
         next = transition(current,action,Date.now(),draft);
         if (action === 'cancel') next.draft = draft;

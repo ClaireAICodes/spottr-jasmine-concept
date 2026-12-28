@@ -24,19 +24,26 @@ export function records(set, prior) {
 }
 
 const template = [
-  {...demo, setup:'Seat 4. Keep wrists straight.', targets:[[80,8],[80,8],[75,10]]},
-  {exerciseId:'demo-seated-row', exercise:'Seated row', setup:'Chest against the pad. Pull to your ribs.', targets:[[55,10],[55,10],[50,12]]},
-  {exerciseId:'demo-lat-pulldown', exercise:'Lat pulldown', setup:'Wide grip. Pull to your collarbone.', targets:[[60,8],[55,10]]},
-  {exerciseId:'demo-cable-curl', exercise:'Cable curl', setup:'Low pulley. Keep elbows tucked.', targets:[[17.5,12],[15,12]]}
+  {...demo, key:'press', setup:'Seat 4. Keep wrists straight.', targets:[[80,8],[80,8],[75,10]]},
+  {key:'row', exerciseId:'demo-seated-row', exercise:'Seated row', setup:'Chest against the pad. Pull to your ribs.', targets:[[55,10],[55,10],[50,12]]},
+  {key:'pull', exerciseId:'demo-lat-pulldown', exercise:'Lat pulldown', setup:'Wide grip. Pull to your collarbone.', targets:[[60,8],[55,10]]},
+  {key:'curl', exerciseId:'demo-cable-curl', exercise:'Cable curl', setup:'Low pulley. Keep elbows tucked.', targets:[[17.5,12],[15,12]]}
 ];
 
-export function newSession(id, start, exercises=template) {
-  const lineup = exercises.map(({exerciseId,exercise,setup,targets},i) => {
+export function defaultTemplate() {
+  return {id:demo.templateId, revision:0, rows:template.map(({key,exerciseId,exercise,setup,targets})=>({
+    key, exerciseId, exercise, setup, slots:targets.map(([targetKg,targetReps],i)=>({key:`${key}-${i+1}`,targetKg,targetReps}))
+  }))};
+}
+
+export function newSession(id, start, exercises=template, source) {
+  const lineup = (source?.rows ?? exercises).map(({key,exerciseId,exercise,setup,targets,slots},i) => {
     const occurrence = `${id}:exercise:${i+1}`;
-    return {id:occurrence,exerciseId,exercise,setup,slots:targets.map(([targetKg,targetReps],j) =>
-      ({id:`${occurrence}:set:${j+1}`,number:j+1,targetKg,targetReps}))};
+    return {id:occurrence,exerciseId,exercise,setup,...(source && {sourceKey:key}),
+      slots:(slots ?? targets.map(([targetKg,targetReps])=>({targetKg,targetReps}))).map(({key,targetKg,targetReps},j) =>
+        ({id:`${occurrence}:set:${j+1}`,number:j+1,targetKg,targetReps,...(source && {sourceKey:key})}))};
   });
-  return {id, plan:{...demo}, start, phase:'ready', revision:0, lineup,
+  return {id, plan:{...demo}, start, phase:'ready', revision:0, lineup,...(source && {source}),
     order:lineup.map(row=>row.id), setId:lineup[0].slots[0].id, marks:{}};
 }
 
@@ -48,7 +55,7 @@ export function plannedSet(session, id=session.setId) {
   if (!session.lineup) return {...session.plan,id,number:1,count:1};
   for (const {slots,...row} of session.lineup) {
     const slot = slots.find(slot=>slot.id===id);
-    if (slot) return {...row,...slot,occurrenceId:row.id,count:slots.length};
+    if (slot) return {...row,...slot,...session.overrides?.[id],occurrenceId:row.id,count:slots.length};
   }
 }
 
@@ -70,6 +77,7 @@ function changeQueue(session,action,{id,direction}={}) {
     if (from<0 || ![-1,1].includes(direction) || !session.order[to]) throw new Error('Invalid move');
     next.order = [...session.order];
     [next.order[from],next.order[to]] = [next.order[to],next.order[from]];
+    delete next.orderDecision;
     return next;
   }
   next.marks = {...session.marks};
@@ -98,7 +106,10 @@ export function transition(session, action, now, detail) {
   const edge = Object.hasOwn(edges, action) && edges[action];
   if (!edge || session.phase !== edge[0]) throw new Error('Invalid workout transition');
   const next = {...session, phase:edge[1], revision:session.revision+1};
-  if (action === 'start') next.started = now;
+  if (action === 'start') {
+    next.started = now;
+    if (next.overrides?.[next.setId]) next.readyDecisions = {...next.readyDecisions,[next.setId]:'ignored'};
+  }
   if (action === 'end') {
     next.ended = now;
     const {targetKg,targetReps} = plannedSet(session);
@@ -106,6 +117,7 @@ export function transition(session, action, now, detail) {
   }
   if (action === 'commit') {
     next.saved = now;
+    delete next.restDecision;
     delete next.draft;
     if (session.lineup) {
       next.lastSetId = session.setId;
@@ -115,6 +127,7 @@ export function transition(session, action, now, detail) {
   }
   if (action === 'stop') {
     next.stopped = now;
+    if (next.source && !next.restDecision) next.restDecision = 'ignored';
     if (session.lineup && session.setId) next.phase = 'ready';
   }
   if (action === 'finish') next.end = now;
