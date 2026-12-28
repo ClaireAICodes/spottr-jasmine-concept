@@ -194,6 +194,9 @@ async function abortNext(page, method, storeName, key) {
     try {
       const [first, second] = await Promise.all([shared.newPage(),shared.newPage()]);
       await Promise.all([first.goto(url),second.goto(url)]);
+      await first.waitForFunction(() => !!navigator.serviceWorker.controller);
+      await shared.setOffline(true);
+      for (const page of [first,second]) assert.equal((await page.reload()).fromServiceWorker(),true);
       await Promise.all([first,second].map(p => p.locator('#open').click()));
       await Promise.all([first,second].map(p => p.locator('#start').waitFor()));
       await first.locator('#start').click();
@@ -205,11 +208,13 @@ async function abortNext(page, method, storeName, key) {
       await second.reload();
       await second.locator('#open').click();
       assert.equal(await second.locator('#kg').inputValue(),'82.50');
+      await second.locator('#kg').fill('82,5');
       await first.locator('#commit').click();
       await first.locator('#stop').waitFor();
       await second.locator('#commit').click();
       await second.locator('#stop').waitFor();
       assert.equal(await second.locator('.award').evaluate(el => getComputedStyle(el).animationName),'none');
+      assert.equal(await second.locator('#status').innerText(),'');
       await first.locator('#stop').click();
       await second.reload(); await second.locator('#open').click();
       await Promise.all([first,second].map(p => p.locator('#finish').click()));
@@ -219,6 +224,82 @@ async function abortNext(page, method, storeName, key) {
       assert.deepEqual(await second.locator('.result strong').allInnerTexts(),['82.5 kg × 9 reps']);
       console.log('two-tab-idempotent-retries PASS');
     } finally { await shared.close(); }
-    console.log(`${journeys.length + 1} Chromium journeys passed`);
+    const cases = [['75','9','Rest'],['82.50','8','Finish workout?'],['75.00','9','History']];
+    for (const [kg,reps,destination] of cases) {
+      const ctx = await browser.newContext({viewport:destination.startsWith('Finish')?{width:320,height:568}:{width:390,height:844}});
+      try {
+        const a = await ctx.newPage(), b = await ctx.newPage();
+        const errors = [];
+        for (const page of [a,b]) {
+          page.setDefaultTimeout(5000);
+          page.on('pageerror',e => errors.push(e.message));
+        }
+        const click = (page,id) => page.locator('#'+id).click();
+        await a.goto(url);
+        await a.waitForFunction(() => !!navigator.serviceWorker.controller);
+        await b.goto(url);
+        await ctx.setOffline(true);
+        for (const page of [a,b]) assert.equal((await page.reload()).fromServiceWorker(),true);
+        for (const id of ['open','start','end']) await click(a,id);
+        await a.locator('#kg').fill('82.5'); await a.locator('#reps').fill('9');
+        await click(a,'home'); await click(a,'open');
+        await b.reload(); await click(b,'open');
+        await b.locator('#kg').fill(kg); await b.locator('#reps').fill(reps);
+        await click(a,'commit'); await a.locator('#stop').waitFor();
+        assert.match(await a.locator('main').innerText(),/82\.5 kg × 9 reps saved/);
+        if (destination === 'History') {
+          await click(a,'stop'); await click(a,'finish');
+          await a.getByRole('heading',{name:'Nice work!'}).waitFor();
+        }
+        await click(b,'commit');
+        await b.locator('#stop, #notice.problem, #history').waitFor();
+        assert.equal(await b.locator('h1').innerText(),'Your numbers were not saved');
+        assert.equal(await b.locator('h1').evaluate(el => el === document.activeElement),true);
+        assert.deepEqual(await b.locator('input').evaluateAll(inputs => inputs.map(i=>[i.value,i.readOnly])),[[kg,true],[reps,true]]);
+        assert.match(await b.locator('#notice').innerText(),/Another tab logged this set:\s+82\.5 kg × 9 reps/);
+        assert.doesNotMatch(await b.locator('main').innerText(),/\bPR\b|reps saved|retry/i);
+        assert.equal(await b.locator('#status').innerText(),'');
+        const action = b.getByRole('button',{name:'Continue from saved set'});
+        assert.equal(await b.getByRole('button').count(),1);
+        assert.ok((await action.boundingBox()).height >= 61);
+        assert.ok(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        assert.match(await b.locator('.demo').innerText(),/Offline/);
+        if (evidence && kg === '75') await b.screenshot({path:join(evidence,'phone-conflicting-actuals.png'),fullPage:true});
+        if (destination.startsWith('Finish')) await click(a,'stop');
+        for (const control of [b.getByLabel('Your kg'),b.getByLabel('Your reps'),action]) {
+          await b.keyboard.press('Tab');
+          assert.equal(await control.evaluate(el => el === document.activeElement),true);
+        }
+        assert.deepEqual(await b.locator('input').evaluateAll(inputs => inputs.map(i=>i.value)),[kg,reps]);
+        if (destination === 'Rest') {
+          await a.waitForFunction(() => document.querySelector('[role=timer]').textContent >= '00:02');
+          // A real transaction abort on the read-only handoff must keep the draft.
+          await abortNext(b,'get','sessions');
+          await b.keyboard.press('Enter');
+          await b.getByText('Could not open the saved set. Your draft is still here.',{exact:true}).filter({visible:true}).first().waitFor();
+          assert.equal(await b.evaluate(() => window.abortedAfterRequest),1);
+          assert.deepEqual(await b.locator('input').evaluateAll(inputs => inputs.map(i=>[i.value,i.readOnly])),[[kg,true],[reps,true]]);
+          assert.equal(await action.evaluate(el => el === document.activeElement),true);
+        }
+        await b.keyboard.press('Enter');
+        const heading = b.getByRole('heading',{name:destination,exact:true});
+        await heading.waitFor();
+        assert.equal(await heading.evaluate(el => el === document.activeElement),true);
+        assert.doesNotMatch(await b.locator('main').innerText(),/\bPRs?\b|reps saved/i);
+        assert.equal(await b.locator('#status').innerText(),'');
+        if (destination === 'Rest') {
+          assert.ok(await b.locator('[role=timer]').innerText() >= '00:02');
+          await click(b,'stop');
+        }
+        if (destination !== 'History') { await click(b,'finish'); await click(b,'history'); await b.locator('summary').click(); }
+        assert.equal(await b.locator('details[open]').count(),1);
+        assert.equal(await b.locator('details').count(),1);
+        assert.deepEqual(await b.locator('.result strong').allInnerTexts(),['82.5 kg × 9 reps']);
+        assert.match(await b.locator('.record').innerText(),/742\.5 kg/);
+        assert.deepEqual(errors,[]);
+        console.log(`two-tab-offline-conflict ${kg} × ${reps} → ${destination} PASS`);
+      } finally { await ctx.close(); }
+    }
+    console.log(`${journeys.length + 1 + cases.length} Chromium journeys passed`);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());

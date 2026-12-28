@@ -14,7 +14,7 @@ function duration(ms){
   const s = Math.max(0,Math.floor(ms/1000));
   return [...(s>=3600?[Math.floor(s/3600)]:[]),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':');
 }
-const actual = r => `${r.kg} kg × ${r.reps} reps`;
+const actual = r => `${r.kg} kg × ${r.reps} ${r.reps===1?'rep':'reps'}`;
 const title = r => r.weight && r.volume ? 'Double PR!' : r.weight ? 'Weight PR!' : r.volume ? 'Set volume PR!' : '';
 const clock = label => `<div class="clock"><strong class="lab">${label}</strong><div role="timer" aria-live="off"></div></div>`;
 function tick(){
@@ -41,7 +41,7 @@ function home(){
   <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?entry(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home');
 }
 function input(id,label,mode){return `<div><label for="${id}"><span class="lab">${label}</span><input id="${id}" inputmode="${mode}" autocomplete="off" aria-describedby="notice"></label><div class="steps">${[-1,1].map(n=>`<button class="alt" data-field="${id}" data-step="${n}" aria-label="${n<0?'Decrease':'Increase'} ${id} by ${id==='kg'?'2.5':'1'}">${n<0?'−':'+'}</button>`).join('')}</div></div>`;}
-function floor(fresh=false){
+function floor(fresh=false,reconciled=false){
   switch(c.phase){
     case 'ready':return frame(`<strong class="lab">Ready · Set 1 of 1</strong><h1>Chest press</h1>${setup}<div class="load"><strong class="lab">Target</strong><div>${plan().targetKg}<em> kg</em> × ${plan().targetReps}<em> reps</em></div></div>${issue}${button('start','Start set →')}`);
     case 'active':return frame(`<strong class="lab">Lifting · Set 1 of 1</strong><h1>Chest press</h1>${clock('Set elapsed')}<p>Target: ${target(plan())}</p>${issue}${button('end','End set')}`);
@@ -50,20 +50,54 @@ function floor(fresh=false){
       for(const id of ['kg','reps'])$('#'+id).value=c.draft[id];return;
     case 'rest': {
       const r = c.result;
-      return frame(`<h1>Rest</h1>${clock('Elapsed · No auto-stop')}<p>Chest press · ${actual(r)} saved</p>${title(r)?`<div class="card gold"><div class="award" ${fresh?'':'style="animation:none"'}>${trophy}${title(r)}</div>${r.weight?`<div class="row"><span>Weight PR · ${r.kg} kg<small>Previous best ${r.best.kg} kg</small></span></div>`:''}${r.volume?`<div class="row"><span>Set volume PR · ${r.total} kg<small>${r.kg} × ${r.reps} · Previous best ${r.best.total} kg</small></span></div>`:''}</div>`:''}${issue}${button('stop','Stop rest')}<p>All sets logged · Finish when ready</p>`);
+      return frame(`<h1>Rest</h1>${clock('Elapsed · No auto-stop')}<p>Chest press · ${actual(r)}${reconciled?'':' saved'}</p>${!reconciled&&title(r)?`<div class="card gold"><div class="award" ${fresh?'':'style="animation:none"'}>${trophy}${title(r)}</div>${r.weight?`<div class="row"><span>Weight PR · ${r.kg} kg<small>Previous best ${r.best.kg} kg</small></span></div>`:''}${r.volume?`<div class="row"><span>Set volume PR · ${r.total} kg<small>${r.kg} × ${r.reps} · Previous best ${r.best.total} kg</small></span></div>`:''}</div>`:''}${issue}${button('stop','Stop rest')}<p>All sets logged · Finish when ready</p>`);
     }
-    case 'finish':return frame(`<h1>Finish workout?</h1>${record(c)}${issue}${button('finish','Finish & save')}`);
+    case 'finish':return frame(`<h1>Finish workout?</h1>${record(c,reconciled)}${issue}${button('finish','Finish & save')}`);
   }
 }
-function record(session){const r = session.result; return `<p>${session.plan.name} · ${session.plan.gym}<br>${date(session.start)}</p><div class="card gold"><strong class="lab">${session.end?duration(session.end-session.start)+' · ':''}Total volume</strong><b class="totals">${r.total} kg</b><p>1 exercise · 1 set logged · 0 skipped</p>${title(r)?`<div class="row">${trophy}${r.weight&&r.volume?'Weight + set volume PRs':title(r)}</div>`:''}</div><h2>${session.plan.exercise}</h2><div class="card result"><div class="row"><span>Set 1</span><strong>${actual(r)}</strong></div></div>`;}
-function entry(r){return `<details><summary><span>${r.plan.name} · ${r.plan.gym}<small>${date(r.start)}</small></span></summary><div class="record">${record(r)}</div></details>`;}
-function historyView(){frame(`<h1>History</h1>${log.map(entry).join('')||'<p>No finished workouts yet.</p>'}${issue}`,false);}
+function record(session,quiet=false){const r = session.result; return `<p>${session.plan.name} · ${session.plan.gym}<br>${date(session.start)}</p><div class="card gold"><strong class="lab">${session.end?duration(session.end-session.start)+' · ':''}Total volume</strong><b class="totals">${r.total} kg</b><p>1 exercise · 1 set logged · 0 skipped</p>${!quiet&&title(r)?`<div class="row">${trophy}${r.weight&&r.volume?'Weight + set volume PRs':title(r)}</div>`:''}</div><h2>${session.plan.exercise}</h2><div class="card result"><div class="row"><span>Set 1</span><strong>${actual(r)}</strong></div></div>`;}
+function entry(r,open=false){return `<details${open?' open':''}><summary><span>${r.plan.name} · ${r.plan.gym}<small>${date(r.start)}</small></span></summary><div class="record">${record(r,open)}</div></details>`;}
+function historyView(saved){frame(`<h1>History</h1>${saved?entry(saved,true):log.map(r=>entry(r)).join('')||'<p>No finished workouts yet.</p>'}${issue}`,false);}
 function lock(value) {
   busy = value;
   if (value) $('main').setAttribute('aria-busy','true');
   else $('main').removeAttribute('aria-busy');
   document.querySelectorAll('button').forEach(b => b.disabled = value);
-  document.querySelectorAll('input').forEach(i => i.readOnly = value);
+  document.querySelectorAll('input:not(#conflict input)').forEach(i => i.readOnly = value);
+}
+
+function showConflict(draft,winner) {
+  frame(`<div class="flex"><strong class="lab">${c.plan.name}</strong>${badge('Demo')}</div>
+  <h1 aria-describedby="conflict-context notice">Your numbers were not saved</h1>
+  <p id="conflict-context">${c.plan.exercise} · Set 1 of 1</p>
+  <div class="values" role="group" aria-label="Unsaved draft">
+    <label><span class="lab">Your kg</span><input id="kg" readonly></label>
+    <label><span class="lab">Your reps</span><input id="reps" readonly></label>
+  </div>
+  <div id="notice" class="problem">Another tab logged this set:<b>${actual(winner)}</b><span id="effect">Continuing discards your draft. The logged set stays unchanged.</span><span id="read-error" hidden></span></div>
+  <button type="button" class="btn" id="continue-saved" aria-describedby="effect">Continue from saved set</button>`,true,'conflict');
+  for (const id of ['kg','reps']) $('#'+id).value = draft[id];
+}
+
+async function continueSaved() {
+  lock(true);
+  $('#status').textContent='';
+  let session;
+  try {
+    session = await store.readSaved(c.id,c.setId);
+  } catch {
+    const message = 'Could not open the saved set. Your draft is still here.';
+    $('#read-error').hidden=false;
+    $('#read-error').textContent=message;
+    $('#status').textContent=message;
+    lock(false);
+    $('#continue-saved').focus();
+    return;
+  }
+  c = session;
+  lock(false);
+  if (c.phase === 'completed') historyView(c);
+  else floor(false,true);
 }
 
 async function advance(action) {
@@ -120,8 +154,11 @@ async function commit(action){
     alertUser(set?'Set not saved. Your numbers are still here.':'Workout not finished. Your logged set is safe.');return;
   }
   lock(false);
+  $('#status').textContent='';
+  if (saved.conflict) return showConflict(draft,saved.conflict);
   c = saved.session;
   if (c.phase === 'completed') {
+    if (set) return historyView(c);
     frame(`<h1>Nice work!</h1>${record(c)}${issue}${button('history','View saved history →')}`,false);
     $('#status').textContent='Workout saved to History.';
   } else {
@@ -130,7 +167,7 @@ async function commit(action){
     $('#status').textContent=saved.fresh ? `Set saved. ${actual(r)}. ${title(r)} Rest started.` : '';
   }
 }
-document.addEventListener('input',e=>{if(e.target.matches('input')&&!busy)edit()});
+document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!busy)edit()});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||busy)return;
   const id=b.dataset.field;
@@ -139,6 +176,7 @@ document.addEventListener('click',e=>{
     case 'retry-boot':return boot();
     case 'home':case 'history':case 'open':case 'start':case 'end':case 'cancel':case 'stop':return advance(b.id);
     case 'commit':case 'finish':return commit(b.id);
+    case 'continue-saved':return continueSaved();
   }
 });
 for (const event of ['online','offline']) addEventListener(event, () => {

@@ -1,6 +1,6 @@
 const scope = new URL(self.registration.scope);
 const prefix = `spottr-s01-shell:${scope.pathname}:`;
-const cacheName = `${prefix}1`;
+const cacheName = `${prefix}2`;
 const shell = new URL('index.html', scope).href;
 const assets = [shell, ...['app.mjs','workout.mjs','save.mjs','kit.css','states.css','press.svg','spot.svg']
   .map(path => new URL(path,scope).href)];

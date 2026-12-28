@@ -49,6 +49,11 @@ export async function openWorkoutStore() {
     return {...session, result:row.result};
   }
   return {
+    readSaved: (id,setId) => run('readonly', async (_meta,sessions,sets) => {
+      const session = await request(sessions.get(id));
+      if (!session?.saved || session.setId !== setId) throw new Error('Missing saved occurrence');
+      return attach(session,sets);
+    }),
     read: () => run('readonly', async (meta,sessions,sets) => {
       const id = await request(meta.get('active'));
       const current = id ? await attach(await request(sessions.get(id)),sets) : undefined;
@@ -67,8 +72,18 @@ export async function openWorkoutStore() {
     change: (expected,action,draft) => run('readwrite', async (meta,sessions,sets) => {
       const current = await request(sessions.get(expected.id));
       if (!current) throw new Error('Missing workout');
-      // Resolve an already committed occurrence or finish without replaying it.
-      if ((action === 'commit' && current.saved) || (action === 'finish' && current.end)) {
+      // Compare inside the same transaction that would otherwise save the set.
+      if (action === 'commit' && current.saved && current.setId === expected.setId) {
+        const actuals = validate(draft);
+        if (actuals.invalid) throw new Error('Invalid actuals');
+        const row = await request(sets.get(current.setId));
+        if (!row) throw new Error('Missing committed set');
+        if (actuals.weightUnits !== row.weightUnits || actuals.reps !== row.reps) {
+          return {conflict:row.result};
+        }
+        return {session:{...current,result:row.result},fresh:false};
+      }
+      if (action === 'finish' && current.end) {
         return {session:await attach(current,sets), fresh:false};
       }
       if (await request(meta.get('active')) !== current.id || current.revision !== expected.revision) {

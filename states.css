@@ -18,6 +18,13 @@ input[readonly]{background:#fff5c5}.steps{display:flex;gap:6px}.steps button{fle
 .steps{margin-top:10px}.steps button:disabled{background:#fff5c5;box-shadow:none}.link:disabled{color:var(--grey)}
 details[open]{padding-bottom:16px}details .record{display:grid;gap:14px;margin-top:10px}details .record>p{display:none}details .record h2{margin-top:6px}details .gold p{padding:0}details .gold .row{justify-content:start}
 .problem{border-left:6px solid #ff563e;padding:12px;background:#fff0eb;border-radius:6px;font-weight:bold}#notice:empty{display:none}
+#conflict .values label{cursor:text;grid-template-columns:minmax(0,1fr)}
+#conflict .problem{line-height:1.45;overflow-wrap:anywhere}
+#conflict .problem span:not([hidden]){display:block;font-weight:400;margin-top:4px}
+#conflict .problem b{display:block;font-variant-numeric:tabular-nums;font-size:21px;letter-spacing:-.03em}
+#conflict h1{text-wrap:balance}
+#conflict h1:focus,#conflict input:focus-visible{outline:4px solid #a42376;outline-offset:2px}
+#conflict .wrap>.btn{width:100%;height:auto;min-height:61px;white-space:normal}
 .award{font-size:clamp(23px,7vw,32px)}.gold .row{letter-spacing:0}.gold .row:first-of-type{border-top:1px solid #c6a526}
 .clock div{font-size:clamp(54px,17vw,98px)}.clock .long{font-size:clamp(42px,13vw,74px)}
 .totals{font-size:30px;letter-spacing:-.05em}.result{font-variant-numeric:tabular-nums}.result strong{font-size:21px}.result .row{flex-wrap:wrap;justify-content:space-between;gap:6px}
