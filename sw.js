@@ -1,0 +1,24 @@
+const scope = new URL(self.registration.scope);
+const prefix = `spottr-s01-shell:${scope.pathname}:`;
+const cacheName = `${prefix}1`;
+const shell = new URL('index.html', scope).href;
+const assets = [shell, ...['app.mjs','workout.mjs','save.mjs','kit.css','states.css','press.svg','spot.svg']
+  .map(path => new URL(path,scope).href)];
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(url => new Request(url,{cache:'reload'})))));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    await Promise.all((await caches.keys()).filter(key => key.startsWith(prefix) && key !== cacheName).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== scope.origin) return;
+  const asset = event.request.mode === 'navigate' && url.pathname === scope.pathname ? shell : url.href;
+  if (!assets.includes(asset)) return;
+  event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(asset)) ?? fetch(event.request)));
+});
