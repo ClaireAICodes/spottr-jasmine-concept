@@ -135,11 +135,14 @@ function receiptView(session,fresh=false) {
     <details class="closeout-review"><summary>Review sets</summary>${ledger(vm)}</details>`,false,'',undefined,'closeout');
 }
 function showReceipt(session,fresh=false) {
+  // A Back requested during the write already owns the destination.
+  if (history.state?.spottr!=='floor' || history.state.session!==session.id) return;
   history.replaceState({spottr:'receipt',session:session.id},'');
   receiptView(session,fresh);
   $('#status').textContent='Workout saved to History.';
 }
 function showReconciledHistory(session) {
+  if (history.state?.spottr!=='floor' || history.state.session!==session.id) return;
   history.replaceState({spottr:'history',session:session.id,quiet:true},'');
   // This read follows the exact reconciled set read; never replay feedback.
   return navigate();

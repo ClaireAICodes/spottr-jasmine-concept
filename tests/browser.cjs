@@ -321,5 +321,6 @@ async function finishLineup(page) {
     await exerciseQueue({browser,url,evidence,abortNext});
     await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
     await exercisePreference({browser,url,abortNext});
+    await exerciseCloseout({browser,url,evidence,abortNext});
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());

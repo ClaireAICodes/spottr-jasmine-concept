@@ -3,7 +3,7 @@
 .closeout .wrap {max-width:490px;gap:12px}
 .closeout.floor .wrap {min-height:0}
 .closeout .btn {width:100%;height:auto;min-height:59px;white-space:normal}
-.closeout-score {background:white;border:2px solid var(--ink);border-radius:22px;overflow:hidden;box-shadow:0 4px var(--ink)}
+.closeout-score {text-align:left;background:white;border:2px solid var(--ink);border-radius:22px;overflow:hidden;box-shadow:0 4px var(--ink)}
 .closeout-banner {position:relative;background:var(--sun);border-bottom:2px solid;padding:15px 12px;line-height:1.2}
 .closeout-banner.neutral {background:var(--paper)}
 .closeout-banner:has(img)>div {position:relative;width:68%;z-index:1}
@@ -27,6 +27,7 @@
 .closeout-entry,.closeout-review,.closeout-broken {padding:0 12px;background:white;border:1px solid var(--line);border-radius:22px;min-width:0;overflow-wrap:anywhere}
 .closeout-broken {padding-block:12px}
 .closeout-entry summary,.closeout-review summary {justify-content:space-between;gap:10px;padding:10px 0;min-height:46px;transform:none}
+.closeout-entry[open] summary {margin-bottom:10px}
 .closeout-entry summary>* {min-width:0}
 .closeout-entry summary b {color:var(--blue);font-size:13px;text-align:right;flex:0 1 42%}
 .closeout-entry summary small,.closeout-occurrence small {display:block;color:var(--grey);font-size:13px;font-weight:400}
@@ -43,6 +44,6 @@
 .closeout-occurrence .quiet-fact td {background:var(--paper)}
 .closeout-skipped {color:var(--grey)}
 .closeout #notice:focus,.closeout-entry summary:focus {outline:3px solid #a42376;outline-offset:2px}
-@media(max-width:365px) {.closeout-stats {padding:10px}.closeout-score th,.closeout-occurrence table {font-size:14px}.closeout .wrap {gap:9px}}
+@media(max-width:365px) {.closeout-banner {padding:10px 12px}.closeout-stats {padding:9px 10px}.closeout-score tbody th,.closeout-score tbody td {padding-block:3px}.closeout .btn {min-height:50px}.closeout-score th,.closeout-occurrence table {font-size:14px}.closeout .wrap {gap:8px}}
 @media(min-width:900px) {.closeout.archive .wrap {max-width:960px}.archive .closeout-entry {padding-inline:22px}.archive .closeout-spread {grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:36px}.archive .closeout-kg {font-size:44px}.archive .closeout-entry summary {font-size:20px}.archive .closeout-entry summary b {font-size:16px}}
 @media(prefers-reduced-motion:reduce) {.closeout-marks.print i {animation:none}.closeout button {transition:none;transform:none!important}}
