@@ -3,19 +3,28 @@ import {normalizeExerciseDraft,exerciseSearchKey} from './exercise.mjs';
 const keys=['name','category','setup'];
 const same=(a,b)=>keys.every(key=>a[key]===b[key]);
 
-export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate}) {
+export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,recoverRoute}) {
   let active;
+  function recover(draft) {
+    if (!draft.panel.isConnected || !draft.fallback) return;
+    if (history.state?.editorKey!==draft.route.editorKey) draft.route=recoverRoute(draft.route);
+    draft.fallback=false;
+  }
   function finishRestore(draft, restored) {
     const {done,ask,timer}=draft.restore;
     clearTimeout(timer);
     draft.restore=undefined;
-    if (!restored) draft.leaving=true;
+    draft.fallback=!restored;
+    // Keep the mounted form (including the original revision and write intent).
+    // A working form decides after settlement: successful writes must not replay.
+    if (draft.fallback && !draft.working) recover(draft);
     done();
-    if (restored && !draft.working && ask) draft.confirm?.();
+    if (!draft.working && ask && draft.panel.isConnected) draft.confirm?.();
   }
   function interceptBack() {
     const draft=active;
     if (!draft?.panel.isConnected || draft.leaving) return false;
+    if (draft.fallback) return true; // A live operation still owns this editor.
     if (history.state?.editorKey===draft.route.editorKey) {
       if (draft.restore) finishRestore(draft,true);
       return true;
@@ -26,17 +35,12 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate}
       const ready=new Promise(resolve=>{done=resolve;});
       // A history-menu jump can land more than one entry behind this editor.
       // A throttled/no-op traversal may not dispatch popstate at all.
-      const timer=setTimeout(()=>{
-        const connected=draft.panel.isConnected;
-        const restored=connected && history.state?.editorKey===draft.route.editorKey;
-        finishRestore(draft,restored);
-        if (connected && !restored) navigate();
-      },1000);
+      const timer=setTimeout(()=>finishRestore(draft,history.state?.editorKey===draft.route.editorKey),1000);
       draft.restore={ready,done,ask:!draft.working,timer,steps:0};
     }
     if (draft.restore.steps++>=8) {
       finishRestore(draft,false);
-      return false;
+      return true;
     }
     history.forward();
     return true;
@@ -144,6 +148,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate}
         try {
           const latest=await getStore().readExercises();
           await state.restore?.ready;
+          recover(state);
           if (!here()) return;
           const row=latest.find(row=>row.id===sourceId);
           if (!row) {failure('Exercise unavailable. Your draft is still here.','Reload saved version');return;}
@@ -152,6 +157,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate}
           form(row);focus(find('#exercise-name'));
         } catch {
           await state.restore?.ready;
+          recover(state);
           if (here()) failure('Couldn’t reload the saved version. Your draft is still here.','Reload saved version');
         } finally {controls(false);}
       }
@@ -181,12 +187,19 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate}
         } catch {rejected=true;intent=fieldsToSave;}
         await state.restore?.ready;
         controls(false);
+        const saved=!rejected && (result.status==='saved' || result.status==='unchanged');
+        if (saved && state.fallback && history.state?.editorKey!==state.route.editorKey) {
+          state.leaving=true;
+          if (panel.isConnected) navigate();
+          return;
+        }
+        recover(state);
         if (!here()) return;
         update();
         if (rejected) return failure('Couldn’t save on this device. Your draft is still here.','Retry save');
-        if (result.status==='saved' || result.status==='unchanged') {
+        if (saved) {
           state.leaving=true;
-          return onSaved(route,result.exercise);
+          return onSaved(state.route,result.exercise);
         }
         stale=existing;
         if (existing) return failure(result.status==='missing'?'Exercise unavailable. Your draft hasn’t been saved.':

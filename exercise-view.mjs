@@ -19,8 +19,23 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     frame(`<header>${header}</header>${body}`,false,'exercise-screen',undefined,'exercise-screen',primary);
     return document.getElementById('exercise-screen');
   }
-  let flash;
-  const editor=exerciseEditor({getStore,show,focus,bib,reveal,navigate,onSaved(route,row) {
+  let flash, editorParent;
+  function recoverRoute(route) {
+    // Re-anchor at the current history position when native restoration fails.
+    // Recreate the invoker so Cancel/Discard and save still have a real parent.
+    // The old parent's relative offsets cannot be reused on this new branch.
+    const creating=route.spottr==='exercise-new';
+    const parent=editorParent?.key===route.editorKey?editorParent.state:undefined;
+    if (history.state?.recoveryParent!==route.editorKey) {
+      const identity=creating?{spottr:'exercises'}:{spottr:'exercise',exerciseId:route.sourceId ?? route.exerciseId};
+      history.pushState({...identity,query:parent?.query,
+        returnTo:parent?.returnTo ?? {id:creating?'exercise-new':route.spottr},recoveryParent:route.editorKey},'');
+    }
+    const recovered={...route,fromList:undefined,backSteps:undefined,originalSteps:undefined};
+    history.pushState(recovered,'');
+    return recovered;
+  }
+  const editor=exerciseEditor({getStore,show,focus,bib,reveal,navigate,recoverRoute,onSaved(route,row) {
     const copying=route.spottr==='exercise-copy';
     flash={id:row.id,text:copying?`Copy saved as #${String(row.bib).padStart(2,'0')}. Original unchanged.`:route.spottr==='exercise-edit'?'Changes saved for future workouts.':'Exercise saved.'};
     if (route.spottr==='exercise-edit') {
@@ -35,8 +50,10 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
   }});
   function openEditor(spottr,button,identity={}) {
     const state=history.state;
-    history.replaceState({...state,returnTo:{id:button.id,y:button.closest('main').scrollTop}},'');
-    history.pushState({spottr,editorKey:crypto.randomUUID(),...identity,fromList:state.fromList,backSteps:state.backSteps,
+    const editorKey=crypto.randomUUID(), parent={...state,returnTo:{id:button.id,y:button.closest('main').scrollTop}};
+    editorParent={key:editorKey,state:parent};
+    history.replaceState(parent,'');
+    history.pushState({spottr,editorKey,...identity,fromList:state.fromList,backSteps:state.backSteps,
       originalSteps:state.originalSteps},'');
     navigate();
   }

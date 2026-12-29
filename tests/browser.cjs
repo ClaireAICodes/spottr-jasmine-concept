@@ -84,7 +84,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
-    if (process.env.SPOTTR_RECOVERY_ONLY) return await exerciseRecovery({browser,url,abortNext,blockWrites},process.env.SPOTTR_RECOVERY_ONLY);
+    if (process.env.SPOTTR_RECOVERY_ONLY) return await exerciseRecovery({browser,url,abortNext,blockWrites,evidence},process.env.SPOTTR_RECOVERY_ONLY);
     if (process.env.SPOTTR_GYM_LOCATION_ONLY === '1') return await exerciseGymLocation({browser,url,abortNext,blockWrites,evidence});
     if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
     if (process.env.SPOTTR_SNAPSHOT_ONLY === '1') return await exerciseSnapshots({browser,url,abortNext,blockWrites});
@@ -341,7 +341,7 @@ async function finishLineup(page) {
     await exerciseLibraryUI({browser,url,blockWrites});
     await require('./exercise-copy-browser.cjs').exerciseCopy({browser,url,abortNext});
     await exerciseSnapshots({browser,url,abortNext,blockWrites});
-    for (const scenario of ['home','dirty','save','save-no-forward']) await exerciseRecovery({browser,url,abortNext,blockWrites},scenario);
+    for (const scenario of ['home','dirty','dirty-deep','dirty-no-forward','stale-no-forward','save','save-no-forward']) await exerciseRecovery({browser,url,abortNext,blockWrites,evidence},scenario);
     await exerciseQueue({browser,url,evidence,abortNext});
     await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
     await exercisePreference({browser,url,abortNext});
