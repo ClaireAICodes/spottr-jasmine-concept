@@ -36,7 +36,8 @@ export class WorkoutExerciseUnavailable extends Error {
 const gymStores = ['gyms','gymSelection'];
 const activeGymKey = 'active';
 const exerciseRows = ['exercises'];
-const exerciseInsert = [...exerciseRows,'exerciseIntents'];
+const mediaStore = 'mediaAssets';
+const exerciseInsert = [...exerciseRows,'exerciseIntents',mediaStore];
 // String keys are insertion IDs; this separate numeric key holds the high-water mark.
 const bibCounter = 0;
 const demoRows = defaultTemplate().rows;
@@ -53,7 +54,8 @@ async function resolveTemplate(source, exercises) {
     }
     if (!lookups.has(id)) lookups.set(id,request(exercises.get(id)));
     const exercise = await lookups.get(id);
-    if (exercise) return {...row,exercise:exercise.name,setup:exercise.setup,category:exercise.category};
+    if (exercise) return {...row,exercise:exercise.name,setup:exercise.setup,category:exercise.category,
+      ...(exercise.media?.length && {media:exercise.media})};
     // Only shipped inline definitions qualify. Consent can change targets and
     // order, and a repeated occurrence can have a different key.
     if (demoRows.some(d => d.exerciseId===id && d.exercise===row.exercise && d.setup===row.setup)) return row;
@@ -69,6 +71,82 @@ function exerciseId(id) {
 
 function exerciseRevision(revision) {
   if (!Number.isSafeInteger(revision) || revision < 1) throw new TypeError('Invalid exercise revision');
+}
+
+function mediaKey(key) {
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(key)) throw new TypeError('Invalid media key');
+  return key;
+}
+
+function encodedBlob(blob,family) {
+  if (!(blob instanceof Blob) || !blob.size || !new RegExp(`^${family}/[a-z0-9.+-]+$`).test(blob.type)) {
+    throw new TypeError(`Expected a nonempty encoded ${family} blob`);
+  }
+}
+
+// Omitted means preserve/inherit. An explicit empty list removes every link.
+function prepareMedia(draft) {
+  if (draft === undefined) return;
+  if (!Array.isArray(draft) || draft.length > 5) throw new TypeError('Expected at most five media items');
+  const seen = new Set();
+  return Array.from(draft, item => {
+    const key = mediaKey(item?.key);
+    if (seen.has(key)) throw new TypeError('Duplicate media key');
+    seen.add(key);
+    const {blob,poster,kind,width,height,durationMs} = item;
+    if (blob === undefined) {
+      if (Object.keys(item).some(field=>field !== 'key')) throw new TypeError('Expected a key-only retained media reference');
+      return {key};
+    }
+    if (kind !== 'photo' && kind !== 'video') throw new TypeError('Invalid media kind');
+    encodedBlob(blob,kind === 'photo' ? 'image' : 'video');
+    if (![width,height].every(value=>Number.isSafeInteger(value) && value > 0)) throw new TypeError('Invalid media dimensions');
+    if (kind === 'video' ? !Number.isSafeInteger(durationMs) || durationMs <= 0 : durationMs !== undefined) {
+      throw new TypeError('Invalid media duration');
+    }
+    if (poster !== undefined) encodedBlob(poster,'image');
+    const descriptor = {key,kind,width,height,type:blob.type,bytes:blob.size,
+      ...(kind === 'video' && {durationMs}),...(poster && {posterType:poster.type,posterBytes:poster.size})};
+    return {key,descriptor,blob,poster};
+  });
+}
+
+// Compare the original insertion intent even if either exercise was edited.
+// Hash staged bytes before opening the transaction (never await non-IDB work inside it).
+async function mediaIntent(items) {
+  if (!items) return;
+  async function digest(blob) {
+    if (!blob) return;
+    const hash = await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+    return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }
+  const entries = [];
+  for (const {key,descriptor,blob,poster} of items) {
+    entries.push(blob ? {descriptor,blob:await digest(blob),poster:await digest(poster)} : {key});
+  }
+  return JSON.stringify(entries);
+}
+
+async function writeMedia(draft,owned,assets) {
+  const items = draft ?? owned.map(({key})=>({key}));
+  const descriptors = [];
+  for (const {key,descriptor,blob,poster} of items) {
+    if (descriptor) {
+      // add, never put: a collision aborts the entire exercise write.
+      await request(assets.add({key,descriptor,blob,...(poster && {poster})}));
+      descriptors.push(descriptor);
+    } else {
+      const prior = owned.find(ref=>ref.key === key);
+      if (!prior) throw new TypeError('Invalid media ownership');
+      if (await request(assets.getKey(key)) === undefined) throw new Error('Missing media asset');
+      descriptors.push(prior);
+    }
+  }
+  return descriptors;
+}
+
+function sameMedia(a,b) {
+  return a.length === b.length && a.every((ref,i)=>ref.key === b[i].key);
 }
 
 function sameExerciseText(a,b) {
@@ -103,7 +181,7 @@ async function readGymSelection(store) {
 }
 
 export async function openWorkoutStore() {
-  const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 3);
+  const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 4);
   const db = await new Promise((resolve,reject) => {
     let blocked = false;
     opening.onupgradeneeded = ({oldVersion}) => {
@@ -124,6 +202,7 @@ export async function openWorkoutStore() {
         exercises.createIndex('bib','bib',{unique:true});
         database.createObjectStore('exerciseIntents');
       }
+      if (oldVersion < 4) database.createObjectStore(mediaStore,{keyPath:'key'});
     };
     opening.onsuccess = () => blocked ? opening.result.close() : resolve(opening.result);
     opening.onerror = () => reject(opening.error);
@@ -153,10 +232,12 @@ export async function openWorkoutStore() {
       throw error;
     }
   }
-  function insertExercise(id,draft,source) {
-    return run('readwrite', async (exercises,intents) => {
+  async function insertExercise(id,draft,source,media) {
+    const prepared = prepareMedia(media);
+    const fields = normalizeExerciseDraft(draft);
+    const intent = await mediaIntent(prepared);
+    return run('readwrite', async (exercises,intents,assets) => {
       exerciseId(id);
-      const fields = normalizeExerciseDraft(draft);
       if (source) {
         exerciseId(source.id);
         exerciseRevision(source.revision);
@@ -168,25 +249,28 @@ export async function openWorkoutStore() {
       // row may have been edited since the original commit.
       if (current || receipt) {
         if (current && receipt && receipt.source?.id === source?.id &&
-            receipt.source?.revision === source?.revision && sameExerciseText(receipt.fields,fields)) {
+            receipt.source?.revision === source?.revision && sameExerciseText(receipt.fields,fields) && receipt.media === intent) {
           return {status:'unchanged',exercise:current};
         }
         return {status:'stale',exercise:current};
       }
+      let owned = [];
       if (source) {
         const original = await request(exercises.get(source.id));
         if (!original) return {status:'missing'};
         if (original.revision !== source.revision) return {status:'stale',exercise:original};
+        owned = original.media ?? [];
       }
       const lastBib = (await request(intents.get(bibCounter))) ?? 0;
       if (!Number.isSafeInteger(lastBib) || lastBib < 0 || lastBib === Number.MAX_SAFE_INTEGER) {
         throw new RangeError('Invalid exercise bib allocation');
       }
       const bib = lastBib + 1;
-      const exercise = {id,revision:1,bib,...fields,origin:'personal'};
+      const refs = await writeMedia(prepared,owned,assets);
+      const exercise = {id,revision:1,bib,...fields,origin:'personal',...(refs.length && {media:refs})};
       await request(intents.put(bib,bibCounter));
       await request(exercises.add(exercise));
-      await request(intents.add({source,fields},id));
+      await request(intents.add({source,fields,...(intent !== undefined && {media:intent})},id));
       return {status:'saved',exercise};
     },exerciseInsert);
   }
@@ -211,23 +295,28 @@ export async function openWorkoutStore() {
     readExercises: (query = '') => run('readonly', async exercises =>
       searchExercises(await request(exercises.getAll()),query),exerciseRows),
     readExercise: id => run('readonly', exercises => request(exercises.get(exerciseId(id))),exerciseRows),
-    createExercise: (id,draft) => insertExercise(id,draft,null),
-    copyExercise: (id,sourceId,sourceRevision,draft) =>
-      insertExercise(id,draft,{id:sourceId,revision:sourceRevision}),
-    editExercise: (id,expectedRevision,draft) => run('readwrite', async exercises => {
+    readMediaAsset: key => run('readonly', assets => request(assets.get(mediaKey(key))),[mediaStore]),
+    createExercise: (id,draft,media) => insertExercise(id,draft,null,media),
+    copyExercise: (id,sourceId,sourceRevision,draft,media) =>
+      insertExercise(id,draft,{id:sourceId,revision:sourceRevision},media),
+    editExercise: (id,expectedRevision,draft,media) => run('readwrite', async (exercises,assets) => {
       exerciseId(id);
       exerciseRevision(expectedRevision);
       const fields = normalizeExerciseDraft(draft);
       const current = await request(exercises.get(id));
       if (!current) return {status:'missing'};
       if (current.revision !== expectedRevision) return {status:'stale',exercise:current};
-      if (sameExerciseText(current,fields)) return {status:'unchanged',exercise:current};
+      const owned = current.media ?? [];
+      const refs = media === undefined ? owned : await writeMedia(prepareMedia(media),owned,assets);
+      if (sameExerciseText(current,fields) && sameMedia(owned,refs)) return {status:'unchanged',exercise:current};
       const revision = current.revision+1;
       exerciseRevision(revision);
       const exercise = {...current,...fields,revision};
+      if (refs.length) exercise.media = refs;
+      else delete exercise.media;
       await request(exercises.put(exercise));
       return {status:'saved',exercise};
-    },exerciseRows),
+    },[...exerciseRows,mediaStore]),
     readGyms: () => run('readonly', async (gyms,selection) => ({
       profiles:await request(gyms.getAll()), selection:await readGymSelection(selection)
     }),gymStores),
