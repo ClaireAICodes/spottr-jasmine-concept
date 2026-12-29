@@ -23,7 +23,8 @@ const server = createServer((req,res) => {
   let browser;
   try {
     browser = await chromium.launch({channel:'chrome'});
-    const page = await browser.newPage({serviceWorkers:'block'});
+    const context = await browser.newContext({serviceWorkers:'block'});
+    const page = await context.newPage();
     const url = `http://127.0.0.1:${server.address().port}${scope}`;
     await page.goto(url);
     const before = await page.evaluate(async () => {
@@ -52,8 +53,20 @@ const server = createServer((req,res) => {
       return {version,state:await store.read(),gyms:await store.readGyms(),pr:await store.readPrCelebrations()};
     });
     assert.equal(before.version,3);
+    const blocker = await page.context().newPage();
+    await blocker.goto(url);
+    await blocker.evaluate(() => new Promise((resolve,reject) => {
+      const req = indexedDB.open(`spottr-s01:${location.pathname}`,3);
+      req.onsuccess = () => {window.legacyConnection = req.result; resolve();};
+      req.onerror = () => reject(req.error);
+    }));
     old = false;
     await page.reload();
+    assert.equal(await page.evaluate(async () => {
+      const {openWorkoutStore,DatabaseUpgradeBlocked} = await import('./save.mjs');
+      try {await openWorkoutStore(); return false;} catch (error) {return error instanceof DatabaseUpgradeBlocked;}
+    }),true);
+    await blocker.close();
     const frozen = await page.evaluate(async before => {
       const {openWorkoutStore} = await import('./save.mjs');
       const store = await openWorkoutStore();
@@ -66,7 +79,8 @@ const server = createServer((req,res) => {
       const id = 'demo-chest-press';
       const draft = {name:'Legacy press',category:'Push',setup:'Legacy notes'};
       const gif = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-      const staged = key => ({key,kind:'photo',width:1,height:1,blob:new Blob([Uint8Array.from(atob(gif),c=>c.charCodeAt(0))],{type:'image/gif'})});
+      const pixels = Uint8Array.from(atob(gif),c=>c.charCodeAt(0));
+      const staged = key => ({key,kind:'photo',width:1,height:1,blob:new File([pixels],'private.gif',{type:'image/gif'})});
       const keys = row => row.media?.map(ref => ref.key);
       same(await store.read(),before.state,'Migration changed active/history/template');
       same(await store.readGyms(),before.gyms,'Migration changed gyms');
@@ -93,6 +107,12 @@ const server = createServer((req,res) => {
       const retry = await store.copyExercise('abort-copy',id,1,draft,copyIntent);
       check(retry.status === 'saved' && retry.exercise.bib === 2,'Identical retry or bib rollback failed');
       check((await store.copyExercise('abort-copy',id,1,draft,copyIntent)).status === 'unchanged','Committed retry was not idempotent');
+      const changed = pixels.slice();
+      changed[13] ^= 1;
+      const different = [{...copyIntent[0],blob:new Blob([changed],{type:'image/gif'})}];
+      check((await store.copyExercise('abort-copy',id,1,draft,different)).status === 'stale','Different bytes matched insertion receipt');
+      await reject(() => store.editExercise(id,1,draft,[staged('rollback-byte'),{key:'foreign'}]),/ownership/);
+      check(!await store.readMediaAsset('rollback-byte') && (await store.readExercise(id)).revision === 1,'Rejected replacement leaked bytes or revision');
       const saved = await store.editExercise(id,1,draft,intent);
       same(keys(saved.exercise),['a','b'],'Ordered media was not saved');
       check(saved.exercise.revision === 2,'Media-only revision not advanced');
@@ -122,12 +142,26 @@ const server = createServer((req,res) => {
       const store = await openWorkoutStore();
       const session = await store.start();
       const asset = await store.readMediaAsset('a');
-      return {session,bytes:Array.from(new Uint8Array(await asset.blob.arrayBuffer())).slice(0,6),history:(await store.read()).history};
+      let finishing = session;
+      while (finishing.phase === 'ready') finishing = (await store.change(finishing,'skip-exercise')).session;
+      await store.change(finishing,'finish');
+      return {session,hasFileMetadata:'name' in asset.blob,bytes:Array.from(new Uint8Array(await asset.blob.arrayBuffer())).slice(0,6)};
     });
     assert.deepEqual(after.session,frozen);
+    assert.equal(after.hasFileMetadata,false);
     assert.deepEqual(after.bytes,[71,73,70,56,57,97]);
-    assert.ok(after.history.every(session=>session.lineup.every(row=>!row.media)));
-    console.log(`Chrome ${browser.version()}: exact ${base} DB v3 → v4; legacy state, real abort/retry, stale copy, immutable shared bytes, link isolation and frozen reload passed.`);
+    await page.reload();
+    const archived = await page.evaluate(async () => {
+      const {openWorkoutStore} = await import('./save.mjs');
+      const store = await openWorkoutStore();
+      const {history} = await store.read();
+      return {history,retained:!!await store.readMediaAsset('a'),next:await store.start()};
+    });
+    assert.deepEqual(archived.history.find(session=>session.id===frozen.id).lineup,frozen.lineup);
+    assert.ok(archived.history.filter(session=>session.id!==frozen.id).every(session=>session.lineup.every(row=>!row.media)));
+    assert.equal(archived.retained,true);
+    assert.deepEqual(archived.next.lineup[0].media.map(ref=>ref.key),['replacement']);
+    console.log(`Chrome ${browser.version()}: exact ${base} DB v3 → v4 with blocked retry; real abort/rollback, stale copy, shared bytes, link isolation and active/history frozen reload passed.`);
   } finally {
     try {await browser?.close();} finally {await new Promise(resolve => server.close(resolve));}
   }

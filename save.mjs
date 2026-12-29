@@ -107,7 +107,9 @@ function prepareMedia(draft) {
     if (poster !== undefined) encodedBlob(poster,'image');
     const descriptor = {key,kind,width,height,type:blob.type,bytes:blob.size,
       ...(kind === 'video' && {durationMs}),...(poster && {posterType:poster.type,posterBytes:poster.size})};
-    return {key,descriptor,blob,poster};
+    // File is a Blob subtype; never persist its original name or timestamp.
+    return {key,descriptor,blob:blob.slice(0,blob.size,blob.type),
+      poster:poster?.slice(0,poster.size,poster.type)};
   });
 }
 
