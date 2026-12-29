@@ -22,6 +22,7 @@ async function readPrCelebrations(meta) {
 }
 
 class MissingCommittedSet extends Error {}
+export class DatabaseUpgradeBlocked extends Error {}
 
 const gymStores = ['gyms','gymSelection'];
 const activeGymKey = 'active';
@@ -76,7 +77,7 @@ export async function openWorkoutStore() {
     // An upgrade can be unblocked by closing or reloading other tabs.
     opening.onblocked = () => {
       blocked = true;
-      reject(new Error('Database upgrade blocked'));
+      reject(new DatabaseUpgradeBlocked('Database upgrade blocked'));
     };
   });
   db.onversionchange = () => db.close();

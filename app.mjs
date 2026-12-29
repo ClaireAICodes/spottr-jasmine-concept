@@ -1,5 +1,5 @@
 import {demo, plannedSet, savedSetId, validate} from './workout.mjs';
-import {openWorkoutStore} from './save.mjs';
+import {DatabaseUpgradeBlocked, openWorkoutStore} from './save.mjs';
 import {escape, label, strips} from './queue.mjs';
 import {templateOffer, usableTemplate} from './template.mjs';
 import {copyConflict, orderReview, receipt, scopeNote, target, targetSlip} from './template-view.mjs';
@@ -689,6 +689,10 @@ for (const event of ['online','offline']) addEventListener(event, () => {
 async function boot() {
   lock(true);
   try {
+    // A cache-bypassing refresh can run new code before the old worker loses
+    // its clients. Do not open v2 until scoped v8 retirement has happened.
+    const oldShell = `spottr-s01-shell:${new URL('.', import.meta.url).pathname}:8`;
+    if (!store && 'caches' in window && await caches.has(oldShell)) throw new DatabaseUpgradeBlocked();
     store ??= await openWorkoutStore();
     ({current:c,history:log,template:future}=await store.read());
     const readFailed = await preferenceUnavailable();
@@ -698,9 +702,12 @@ async function boot() {
     }
     home();
     if (readFailed) alertUser(missingPreference+' Open Settings to retry.');
-  } catch {
+  } catch (error) {
     frame(`<h1>Spottr</h1>${issue}${button('retry-boot','Try again')}`,false,'home');
-    alertUser('Could not save progress on this device. Try again.');
+    alertUser(error instanceof DatabaseUpgradeBlocked
+      ? 'Could not load progress on this device. Close other Spottr tabs, then try again. If it is still blocked, close this tab and reopen Spottr.'
+      : 'Could not load progress on this device. Try again.');
+    revealRecovery($('#notice'));
   } finally { lock(false); }
 }
 if ('serviceWorker' in navigator) {
