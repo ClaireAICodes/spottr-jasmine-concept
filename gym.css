@@ -1,0 +1,39 @@
+/* Jasmine S03a tags, scoped to personal gyms and the Home entry. */
+.gym-screen .wrap {max-width:940px;min-height:0;line-height:1.45;overflow-wrap:anywhere}
+.gym-screen button,.gym-screen input,.gym-slip {min-height:46px;max-width:100%;height:auto;scroll-margin-block:10px}
+.gym-screen .btn {margin:0;width:100%}
+.gym-screen :is(button,input,[tabindex]):focus-visible,.gym-slip:focus-visible {outline:4px solid #a42376;outline-offset:2px;box-shadow:0 0 0 2px white}
+.gym-grid,.gym-screen form,.gym-stack {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-content:start;min-width:0}
+.gym-lead {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-block:12px}
+.gym-lead img {width:min(30%,120px);background:var(--sun);border:2px solid;border-radius:50%;transform:rotate(5deg)}
+.gym-screen form {margin-block:22px}
+.gym-screen ul {list-style:none;margin:0;padding:0}
+.gym-row {display:flex;align-items:center;gap:8px;border-block-start:1px solid var(--line);padding:12px 6px;flex-wrap:wrap}
+.gym-row:last-child {border-bottom:1px solid var(--line)}
+.gym-row .problem {flex-basis:100%}
+.gym-pick,.gym-slip {display:flex;align-items:center;gap:12px;text-align:left;flex:1;min-width:0;padding:6px;line-height:1.35;overflow-wrap:anywhere}
+.gym-pick span,.gym-slip span {min-width:0}
+.gym-pick b,.gym-slip b {display:block;font:1000 20px/1.08 "Arial Black",Arial,sans-serif;letter-spacing:-.04em;margin-block:3px}
+.gym-pick small,.gym-slip small {display:block;font:400 15px/1.35 Arial,sans-serif}
+.gym-eye {display:block;position:relative;flex:none;width:22px;height:22px;background:white;border:3px solid;border-radius:50%}
+.gym-active .gym-eye {background:var(--ink)}
+.gym-active .gym-eye::after {content:"";position:absolute;inset:2px 3px 5px;border:solid white;border-width:0 0 3px 3px;transform:rotate(-45deg)}
+.gym-slip,.gym-row.gym-active {border:2px solid var(--ink);border-radius:18px;background:white;box-shadow:0 4px var(--ink);color:var(--ink)}
+.gym-slip {width:100%;padding:12px 16px;margin-block:0 22px}
+.gym-slip.gym-active,.gym-row.gym-active {background:var(--sun)}
+.gym-row.gym-active {margin-block:6px 14px}
+.gym-field {display:block;border:0;padding:0;background:transparent;cursor:text}
+.gym-field input {display:block;width:100%;margin-top:5px;padding:10px;border:2px solid var(--ink);border-radius:12px;text-align:left;font:400 17px Arial,sans-serif}
+.gym-field input[aria-invalid] {border-color:#962719}
+.gym-screen [role=alert]:empty {display:none}
+#gym-name-error {color:#962719;font-weight:bold;margin-top:-10px}
+.gym-screen dialog {max-width:min(90vw,380px);border-radius:18px}
+.gym-screen dialog p {margin-block:10px}
+.gym-screen dialog::backdrop {background:#18191d99}
+@media (min-width:740px) {
+  .gym-grid,.gym-screen form {grid-template-columns:minmax(0,1fr) minmax(0,1.14fr);gap:clamp(28px,5vw,60px);margin-top:32px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .gym-row.gym-snap {animation:gym-clip .24s ease-out;transform-origin:24px center}
+  @keyframes gym-clip {from{transform:rotate(-3deg) scale(.97)} 68%{transform:rotate(.6deg)}}
+}

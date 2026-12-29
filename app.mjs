@@ -6,6 +6,7 @@ import {copyConflict, orderReview, receipt, scopeNote, target, targetSlip} from 
 
 import {summarize} from './summary.mjs';
 import {entry, ledger, metadata, score} from './closeout.mjs';
+import {gymViews, homeGymTag} from './gym-view.mjs';
 
 const $ = selector => document.querySelector(selector);
 const shortFloor = matchMedia('(max-height:650px)');
@@ -59,14 +60,16 @@ function frame(body,floor=true,id='',subview,viewClass=''){
 }
 const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
+const gyms = gymViews({getStore:()=>store, frame, reveal:revealRecovery, navigate});
 function home(){
   $('#status').textContent='';
   const p = c && plan();
   const first = usableTemplate(future) && future.id===demo.templateId ? future.rows[0] : undefined;
   frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${button('settings','Settings','link')}${badge('Fictional demo')}</div>
   <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':`${escape(first?.exercise ?? demo.exercise)}<br>Set 1 of ${first?.slots.length ?? 3}`}</div></div>${button('open',(c?'Resume':'Start')+' workout →')}</div>
-  <div class="days"><h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):target(first?.slots[0] ?? demo)} · On this device</p></div>
+  <div class="days">${homeGymTag}<h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):target(first?.slots[0] ?? demo)} · On this device</p></div>
   <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home');
+  gyms.fillHomeTag();
 }
 function input(id,label,mode){return `<div><label for="${id}"><span class="lab">${label}</span><input id="${id}" inputmode="${mode}" autocomplete="off" aria-describedby="notice"></label><div class="steps">${[-1,1].map(n=>`<button class="alt" data-field="${id}" data-step="${n}" aria-label="${n<0?'Decrease':'Increase'} ${id} by ${id==='kg'?'2.5':'1'}">${n<0?'−':'+'}</button>`).join('')}</div></div>`;}
 function fillTargetSlip() {
@@ -265,6 +268,8 @@ async function navigate(){
   returnFocus = undefined;
   closingSheet = false;
   if (state?.spottr==='settings') return settingsView();
+  if (state?.spottr==='gyms') return gyms.list();
+  if (state?.spottr==='gym-editor') return gyms.edit(state);
   if (state?.spottr==='history' || state?.spottr==='receipt') {
     lock(true);
     try {
@@ -278,7 +283,7 @@ async function navigate(){
     } finally { lock(false); }
     return;
   }
-  if (state?.spottr==='home' || !state?.session) return advance('home',state?.fromSettings ?? state?.fromHistory);
+  if (state?.spottr==='home' || !state?.session) return advance('home',state?.fromGyms ?? state?.fromSettings ?? state?.fromHistory);
   lock(true);
   try {
     await draftWrites;
@@ -298,7 +303,7 @@ async function navigate(){
   } catch { alertUser('Could not open progress on this device. Try again.'); }
   finally {lock(false);}
 }
-addEventListener('popstate',navigate);
+addEventListener('popstate',()=>{if (!gyms.interceptBack()) navigate();});
 addEventListener('keydown',event=>{
   if (event.key==='Escape' && sheet && !busy && !closingSheet) {event.preventDefault();closeSheet();}
 });
@@ -648,7 +653,7 @@ async function commit(action){
     $('#status').textContent=saved.fresh ? `Set saved. ${actual(r)}.${celebrate&&title(r)?' '+title(r):''} Rest started.` : '';
   }
 }
-document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!busy)edit()});
+document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!e.target.closest('.gym-screen')&&!busy)edit()});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||busy||closingSheet||b.disabled||b.getAttribute('aria-disabled')==='true')return;
   if (b.dataset.move) return updateQueue('move',{id:b.dataset.occurrence,direction:Number(b.dataset.move)},b);
@@ -657,6 +662,7 @@ document.addEventListener('click',e=>{
   if(id){const field=$('#'+id);const value=Number(field.value.replace(',','.'))||0;field.value=Math.round((value+Number(b.dataset.step)*(id==='kg'?2.5:1))*100)/100;edit();$('#status').textContent=field.value+' '+id;return;}
   if (b.hasAttribute('data-retry-history')) return history.state?.spottr==='home'?advance('home'):navigate();
   switch(b.id){
+    case 'my-gyms':return gyms.open();
     case 'pr-celebrations':case 'retry-preference':return changePreference(b);
     case 'retry-history':return navigate();
     case 'finish-read':
