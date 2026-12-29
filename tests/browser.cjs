@@ -341,7 +341,7 @@ async function finishLineup(page) {
     await exerciseLibraryUI({browser,url,blockWrites});
     await require('./exercise-copy-browser.cjs').exerciseCopy({browser,url,abortNext});
     await exerciseSnapshots({browser,url,abortNext,blockWrites});
-    for (const scenario of ['home','dirty','dirty-deep','dirty-no-forward','stale-no-forward','save','save-no-forward']) await exerciseRecovery({browser,url,abortNext,blockWrites,evidence},scenario);
+    for (const scenario of ['home','dirty','dirty-deep','dirty-no-forward','stale-no-forward','save','save-no-forward','copy-native','copy-two-drops','copy-missing']) await exerciseRecovery({browser,url,abortNext,blockWrites,evidence},scenario);
     await exerciseQueue({browser,url,evidence,abortNext});
     await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
     await exercisePreference({browser,url,abortNext});

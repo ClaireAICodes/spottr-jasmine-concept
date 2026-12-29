@@ -28,7 +28,8 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     const parent=editorParent?.key===route.editorKey?editorParent.state:undefined;
     if (history.state?.recoveryParent!==route.editorKey) {
       const identity=creating?{spottr:'exercises'}:{spottr:'exercise',exerciseId:route.sourceId ?? route.exerciseId};
-      history.pushState({...identity,query:parent?.query,
+      const context=creating?{query:route.rosterReturn?.query}:{rosterReturn:route.rosterReturn};
+      history.pushState({...identity,...context,
         returnTo:parent?.returnTo ?? {id:creating?'exercise-new':route.spottr},recoveryParent:route.editorKey},'');
     }
     const recovered={...route,fromList:undefined,backSteps:undefined,originalSteps:undefined};
@@ -39,11 +40,11 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     const copying=route.spottr==='exercise-copy';
     flash={id:row.id,text:copying?`Copy saved as #${String(row.bib).padStart(2,'0')}. Original unchanged.`:route.spottr==='exercise-edit'?'Changes saved for future workouts.':'Exercise saved.'};
     if (route.spottr==='exercise-edit') {
-      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:route.fromList,backSteps:(route.backSteps ?? 1)+1,
+      history.replaceState({spottr:'exercise',exerciseId:row.id,rosterReturn:route.rosterReturn,fromList:route.fromList,backSteps:(route.backSteps ?? 1)+1,
         ...(route.originalSteps?{originalSteps:route.originalSteps+1}:{})},'');
       history.back();
     } else {
-      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:copying?route.fromList:true,
+      history.replaceState({spottr:'exercise',exerciseId:row.id,rosterReturn:route.rosterReturn,fromList:copying?route.fromList:true,
         ...(copying?{originalSteps:1}:{})},'');
       navigate();
     }
@@ -53,14 +54,15 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     const editorKey=crypto.randomUUID(), parent={...state,returnTo:{id:button.id,y:button.closest('main').scrollTop}};
     editorParent={key:editorKey,state:parent};
     history.replaceState(parent,'');
-    history.pushState({spottr,editorKey,...identity,fromList:state.fromList,backSteps:state.backSteps,
+    const rosterReturn=spottr==='exercise-new'?{query:parent.query,returnTo:parent.returnTo}:state.rosterReturn;
+    history.pushState({spottr,editorKey,...identity,rosterReturn,fromList:state.fromList,backSteps:state.backSteps,
       originalSteps:state.originalSteps},'');
     navigate();
   }
   function backToList(state) {
     if (state.fromList) history.go(-(state.backSteps ?? 1));
     else {
-      history.replaceState({spottr:'exercises'},'');
+      history.replaceState({spottr:'exercises',...state.rosterReturn},'');
       navigate();
     }
   }
@@ -98,7 +100,7 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     searchArea.insertAdjacentHTML('afterend','<button class="exercise-key" id="exercise-new">＋ New exercise</button>');
     const add=panel.querySelector('#exercise-new');
     add.onclick=()=>openEditor('exercise-new',add);
-    if (!rows.length) {
+    if (!rows.length && !state.returnTo?.exerciseId) {
       results.innerHTML='<div class="exercise-empty"><h2>No exercises yet</h2><p>Your library is shared across all gyms.</p></div>';
       if (state.returnTo?.id) focus(document.getElementById(state.returnTo.id));
       return;
@@ -138,8 +140,10 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
       if (event.target.closest('[data-clear-query]')) return reset();
       const exerciseId=event.target.closest('[data-exercise-id]')?.dataset.exerciseId;
       if (!exerciseId) return;
-      history.replaceState({...history.state,returnTo:{exerciseId,y:panel.closest('main').scrollTop}},'');
-      history.pushState({spottr:'exercise',exerciseId,fromList:true},'');
+      // Keep the roster destination even if recovery invalidates native offsets.
+      const rosterReturn={query:input.value,returnTo:{exerciseId,y:panel.closest('main').scrollTop}};
+      history.replaceState({...history.state,...rosterReturn},'');
+      history.pushState({spottr:'exercise',exerciseId,rosterReturn,fromList:true},'');
       navigate();
     };
     filter();

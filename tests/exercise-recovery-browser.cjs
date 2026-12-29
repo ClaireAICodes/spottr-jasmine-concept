@@ -1,7 +1,100 @@
 const assert = require('node:assert/strict');
 
+async function copyReturn(page, scenario) {
+  const drop=scenario!=='copy-native', missing=scenario==='copy-missing';
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const query='Filtered', original='Filtered press 08';
+  const id=await page.evaluate(async original=>{
+    const db=await (await import('./save.mjs')).openWorkoutStore();
+    let originalId;
+    for (const name of [...Array.from({length:12},(_,i)=>`Filtered press ${String(i).padStart(2,'0')}`),'Unrelated squat']) {
+      const id=crypto.randomUUID();
+      const {status}=await db.createExercise(id,{name,category:'',setup:''});
+      if (status!=='saved') throw new Error(`Fixture creation failed: ${status}`);
+      if (name===original) originalId=id;
+    }
+    return originalId;
+  },original);
+  assert.equal((await page.reload()).fromServiceWorker(),true);
+  await assert.rejects(page.evaluate(()=>fetch('./uncached-recovery-probe.txt')));
+  const search=page.locator('#exercise-query'), rows=page.locator('.exercise-row');
+  const row=rows.filter({hasText:original});
+  await search.fill(query);
+  assert.equal(await rows.count(),12);
+  await row.scrollIntoViewIfNeeded();
+  const y=await page.locator('main').evaluate(el=>el.scrollTop);
+  assert.ok(y>0,'Fixture must capture nonzero roster scroll');
+  await row.click();
+  await button('Duplicate').click();
+  const fields=['name','category','setup'].map(key=>page.locator(`#exercise-${key}`));
+  const draft=['Unsaved copy name','Unsaved copy category','Unsaved copy setup\nSecond line'];
+  for (let i=0;i<fields.length;i++) await fields[i].fill(draft[i]);
+  const editorKey=await page.evaluate(drop=>{
+    const transaction=IDBDatabase.prototype.transaction;
+    const routes=[];
+    const record=()=>routes.push({state:history.state,url:location.href});
+    record();
+    window.copyTrace={fields:[...document.querySelectorAll('.exercise-form input,.exercise-form textarea')],writes:0,drops:0,routes};
+    IDBDatabase.prototype.transaction=function(...args) {
+      const tx=transaction.apply(this,args);
+      if (tx.mode==='readwrite' && tx.objectStoreNames.contains('exercises')) copyTrace.writes++;
+      return tx;
+    };
+    for (const method of ['pushState','replaceState']) {
+      const native=history[method];
+      history[method]=function(...args) { native.apply(this,args); record(); };
+    }
+    addEventListener('popstate',record);
+    if (drop) history.forward=()=>{copyTrace.drops++;};
+    return history.state.editorKey;
+  },drop);
+  const keep=button('Keep editing');
+  const checkDraft=async()=>{
+    await keep.waitFor();
+    assert.equal(await keep.evaluate(el=>el===document.activeElement),true);
+    assert.deepEqual(await page.evaluate(()=>[
+      history.state.editorKey,history.state.sourceId,
+      copyTrace.fields.every((field,i)=>field===document.querySelectorAll('.exercise-form input,.exercise-form textarea')[i])
+    ]),[editorKey,id,true]);
+    assert.deepEqual(await Promise.all(fields.map(field=>field.inputValue())),draft);
+  };
+  await page.evaluate(()=>history.go(-2));
+  await checkDraft();
+  await page.keyboard.press('Enter');
+  await page.locator('#exercise-setup:focus').waitFor();
+  await page.evaluate(()=>history.back());
+  await checkDraft();
+  await page.keyboard.press('Tab');
+  assert.equal(await button('Discard changes').evaluate(el=>el===document.activeElement),true);
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading',{name:original,exact:true}).waitFor();
+  await page.locator('#exercise-copy:focus').waitFor();
+  assert.deepEqual(await page.evaluate(()=>[copyTrace.drops,copyTrace.writes]),[drop?2:0,0]);
+  if (missing) await page.evaluate(async id=>{
+    // Rename out of the search from another store connection; no editor writes.
+    const db=await (await import('./save.mjs')).openWorkoutStore();
+    const row=await db.readExercise(id);
+    const {status}=await db.editExercise(id,row.revision,{...row,name:'Renamed press'});
+    if (status!=='saved') throw new Error(`Fixture rename failed: ${status}`);
+  },id);
+  await button('← Back to Exercises').click();
+  await search.waitFor();
+  assert.equal(await search.inputValue(),query,'Original must return to its invoking filter');
+  assert.equal(await rows.count(),missing?11:12);
+  assert.equal(await rows.filter({hasText:original}).count(),missing?0:1);
+  if (missing) await page.locator('#exercise-query:focus').waitFor();
+  else {
+    await page.locator('.exercise-row:focus').waitFor();
+    assert.equal(await page.locator('.exercise-row:focus').getAttribute('data-exercise-id'),id);
+    assert.equal(await page.locator('main').evaluate(el=>el.scrollTop),y);
+  }
+  assert.equal(await page.evaluate(()=>copyTrace.writes),missing?1:0);
+  const routeTrace=await page.evaluate(()=>JSON.stringify(copyTrace.routes.map(({state,url})=>({state,url:decodeURIComponent(url)}))));
+  assert.ok(draft.every(value=>!routeTrace.includes(value.split('\n')[0])));
+}
+
 async function exerciseRecovery({browser,url,abortNext,blockWrites,evidence}, scenario) {
-  assert.ok(['home','dirty','dirty-deep','dirty-no-forward','stale-no-forward','save','save-no-forward'].includes(scenario),`Unknown recovery scenario: ${scenario}`);
+  assert.ok(['home','dirty','dirty-deep','dirty-no-forward','stale-no-forward','save','save-no-forward','copy-native','copy-two-drops','copy-missing'].includes(scenario),`Unknown recovery scenario: ${scenario}`);
   const context=await browser.newContext({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
   try {
     const page=await context.newPage();
@@ -29,7 +122,9 @@ async function exerciseRecovery({browser,url,abortNext,blockWrites,evidence}, sc
     await button('Exercises').click();
     await button('＋ New exercise').waitFor();
     try {
-      if (scenario==='home') {
+      if (scenario.startsWith('copy-')) {
+        await copyReturn(page,scenario);
+      } else if (scenario==='home') {
         await abortNext(page,'get','meta','active');
         await button('Home').click();
         await page.waitForFunction(()=>window.abortedAfterRequest===1);
