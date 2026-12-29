@@ -3,9 +3,15 @@ import {setupMediaEditor} from './exercise-media-editor.mjs';
 
 const keys=['name','category','setup'];
 const same=(a,b)=>keys.every(key=>a[key]===b[key]);
+const sameLinks=(a,b)=>a.length===b.length && a.every((ref,i)=>ref.key===b[i].key);
 
 export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,recoverRoute}) {
   let active;
+  function release(draft) {
+    draft.leaving=true;
+    draft.disposeMedia?.();
+    if (active===draft) active=undefined;
+  }
   function recover(draft) {
     if (!draft.panel.isConnected || !draft.fallback) return;
     if (history.state?.editorKey!==draft.route.editorKey) draft.route=recoverRoute(draft.route);
@@ -31,7 +37,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
       return true;
     }
     if (!draft.working && !draft.dirty?.()) {
-      draft.disposeMedia?.();
+      release(draft);
       return false;
     }
     if (!draft.restore) {
@@ -62,8 +68,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
     function leave(force=false) {
       if (state.working || state.leaving || state.restore) return;
       if (!force && state.dirty?.()) return state.confirm();
-      state.leaving=true;
-      state.disposeMedia?.();
+      release(state);
       history.back();
     }
     panel.querySelector('header button').onclick=()=>leave();
@@ -125,7 +130,9 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
       }
       const media=setupMediaEditor(find('.setup-media'),{initial:initial?.media,
         readAsset:key=>getStore().readMediaAsset(key),focus,changed(){
-          revised();save.disabled=state.working || media.pending();
+          const pending=media.pending();
+          if (intent && !pending && !sameLinks(media.intent(),intent.attachments)) revised();
+          save.disabled=state.working || pending;
         }});
       state.disposeMedia=media.dispose;
       state.dirty=()=>stale || !!intent || media.dirty() || !same(values(),displayed);
@@ -148,7 +155,11 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
         confirm.textContent=reload?'Replace draft':'Discard changes';
         keep.onclick=()=>dialog.close();
         confirm.onclick=()=>{dialog.close();if (reload) reloadSaved();else leave(true);};
-        dialog.onclose=()=>{if (!state.leaving && prior.isConnected) {prior.focus({preventScroll:true});main.scrollTop=y;}};
+        dialog.onclose=()=>{
+          if (state.leaving || !panel.isConnected) return;
+          if (prior.isConnected && !prior.disabled) {prior.focus({preventScroll:true});main.scrollTop=y;}
+          else focus(find('#exercise-name'));
+        };
         dialog.showModal();
       }
       state.confirm=ask;
@@ -200,9 +211,8 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
           if (editing && intent) {
             const latest=await store.readExercise(id);
             if (latest?.revision!==initial.revision) {
-              const refs=latest?.media ?? [];
               result=latest?.revision===initial.revision+1 && same(latest,fields) &&
-                refs.length===attachments.length && refs.every((ref,i)=>ref.key===attachments[i].key)?
+                sameLinks(latest.media ?? [],attachments)?
                 {status:'unchanged',exercise:latest}:{status:latest?'stale':'missing'};
             }
           }
@@ -213,8 +223,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
         controls(false);
         const saved=!rejected && (result.status==='saved' || result.status==='unchanged');
         if (saved && state.fallback && history.state?.editorKey!==state.route.editorKey) {
-          state.leaving=true;
-          media.dispose();
+          release(state);
           if (panel.isConnected) navigate();
           return;
         }
@@ -223,8 +232,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
         update();
         if (rejected) return failure('Couldn’t save on this device. Your draft is still here. If storage is full, free space or remove media.','Retry save');
         if (saved) {
-          state.leaving=true;
-          media.dispose();
+          release(state);
           return onSaved(state.route,result.exercise);
         }
         stale=existing;

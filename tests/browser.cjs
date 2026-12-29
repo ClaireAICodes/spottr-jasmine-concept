@@ -21,7 +21,9 @@ const {exerciseRecovery} = require('./exercise-recovery-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
 const mime = {'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
+let originDenied=false;
 const server = createServer(async (req,res) => {
+  if (originDenied) return res.writeHead(503).end();
   const pathname = new URL(req.url,'http://localhost').pathname;
   const name = pathname.slice(prefix.length) || 'index.html';
   if (!pathname.startsWith(prefix) || !/^[\w.-]+$/.test(name) || !mime[extname(name)]) return res.writeHead(404).end();
@@ -90,6 +92,7 @@ async function finishLineup(page) {
     if (process.env.SPOTTR_SNAPSHOT_ONLY === '1') return await exerciseSnapshots({browser,url,abortNext,blockWrites});
     if (process.env.SPOTTR_EXERCISE_COPY_ONLY === '1') return await require('./exercise-copy-browser.cjs').exerciseCopy({browser,url,abortNext});
     if (process.env.SPOTTR_EXERCISE_EDITOR_ONLY === '1') return await require('./exercise-editor-browser.cjs').exerciseEditor({browser,url,abortNext});
+    if (process.env.SPOTTR_EXERCISE_MEDIA_ONLY === '1') return await require('./exercise-media-editor-browser.cjs').exerciseMediaEditor({browser,url,abortNext,denyOrigin:value=>{originDenied=value;}});
     if (process.env.SPOTTR_EXERCISE_UI_ONLY === '1') return await exerciseLibraryUI({browser,url,blockWrites});
     if (process.env.SPOTTR_EXERCISE_ONLY === '1') return await exerciseLibrary({browser,url,abortNext});
     if (process.env.SPOTTR_GYM_ONLY === '1') return await exerciseGyms({browser,url,abortNext});

@@ -3,7 +3,17 @@ import {prepareSetupVideo,VIDEO_LIMITS} from './video-preparation.mjs';
 
 const limit=5;
 // Shared across editor mounts and across both codecs, including native drain.
-let lane=Promise.resolve();
+const queue=new Set();
+let running=false;
+async function drain() {
+  if (running) return;
+  const next=queue.values().next().value;
+  if (!next) return;
+  queue.delete(next);
+  running=true;
+  try {await next();}
+  finally {running=false;void drain();}
+}
 const errors={
   'audio-unsupported':'This clip has audio or extra tracks. Only silent VP8 WebM clips are supported; audio isn’t removed.',
   unsupported:'This device can’t compress that file. Choose a JPEG, PNG or silent VP8 WebM clip.',
@@ -25,16 +35,17 @@ export function setupMediaEditor(root, {initial=[],readAsset,changed,focus}) {
   let locked=false, disposed=false;
   const live=row=>!disposed && root.isConnected && rows.includes(row);
   const pending=()=>rows.some(row=>row.phase==='Queued' || row.phase==='Processing');
+  const text=(el,value)=>{if (el.textContent!==value) el.textContent=value;};
   function refresh() {
-    find('h2 span').textContent=`${rows.length}/${limit}`;
+    text(find('h2 span'),`${rows.length}/${limit}`);
     add.disabled=locked || rows.length>=limit;
-    find('#setup-media-capacity').textContent=rows.length>=limit?'Five-item limit reached. Cancel or remove an item to add another.':'';
+    text(find('#setup-media-capacity'),rows.length>=limit?'Five-item limit reached. Cancel or remove an item to add another.':'');
     rows.forEach((row,index)=>{
       const title=`${row.kind==='video'?'Video':'Photo'} ${index+1}`;
       const action=row.request?'Cancel':'Remove';
-      row.title.textContent=title;
-      row.status.textContent=row.bytes?`${row.phase} · File size: ${row.bytes.toLocaleString()} bytes`:row.phase;
-      row.action.textContent=action;
+      text(row.title,title);
+      text(row.status,row.bytes?`${row.phase} · File size: ${row.bytes.toLocaleString()} bytes`:row.phase);
+      text(row.action,action);
       row.action.setAttribute('aria-label',`${action} ${title}`);
       row.action.disabled=locked;
     });
@@ -56,6 +67,7 @@ export function setupMediaEditor(root, {initial=[],readAsset,changed,focus}) {
   function remove(row,restoreFocus=false) {
     const index=rows.indexOf(row);
     rows.splice(index,1);
+    queue.delete(row.run);
     row.request?.abort();
     row.file=undefined;
     clearPreview(row);
@@ -120,9 +132,12 @@ export function setupMediaEditor(root, {initial=[],readAsset,changed,focus}) {
     }
     const kind=file.type.startsWith('video/') || /\.(webm|mp4|mov)$/i.test(file.name)?'video':'photo';
     const row=append({kind,file,phase:'Queued',request:new AbortController()});
-    lane=lane.then(()=>process(row));
+    row.run=()=>process(row);
+    queue.add(row.run);
+    const addHadFocus=document.activeElement===add;
     refresh();changed();
-    if (add.disabled && document.activeElement===add) focus(row.action);
+    if (add.disabled && addHadFocus) focus(row.action);
+    void drain();
   };
   refresh();
   return {
@@ -133,6 +148,7 @@ export function setupMediaEditor(root, {initial=[],readAsset,changed,focus}) {
     dispose() {
       disposed=true;
       for (const row of rows.splice(0)) {
+        queue.delete(row.run);
         row.request?.abort();row.file=undefined;clearPreview(row);
       }
       input.value='';
