@@ -1,5 +1,6 @@
 import {comparison, defaultTemplate, demo, newSession, plannedSet, records, savedSetId, transition, validate} from './workout.mjs';
 import {adjustTarget, decideTemplate, usableTemplate} from './template.mjs';
+import {normalizeExerciseDraft, searchExercises} from './exercise.mjs';
 
 const stores = ['meta','sessions','sets'];
 const templateKey = `template:${demo.templateId}`;
@@ -26,6 +27,23 @@ export class DatabaseUpgradeBlocked extends Error {}
 
 const gymStores = ['gyms','gymSelection'];
 const activeGymKey = 'active';
+const exerciseRows = ['exercises'];
+const exerciseInsert = [...exerciseRows,'exerciseIntents'];
+// String keys are insertion IDs; this separate numeric key holds the high-water mark.
+const bibCounter = 0;
+
+function exerciseId(id) {
+  if (typeof id !== 'string' || !id.trim() || id !== id.trim()) throw new TypeError('Invalid exercise ID');
+  return id;
+}
+
+function exerciseRevision(revision) {
+  if (!Number.isSafeInteger(revision) || revision < 1) throw new TypeError('Invalid exercise revision');
+}
+
+function sameExerciseText(a,b) {
+  return a.name === b.name && a.category === b.category && a.setup === b.setup;
+}
 
 export function validateGymDraft({name,address = '',point = null} = {}) {
   if (typeof name !== 'string' || !name.trim()) throw new TypeError('Gym name is required');
@@ -55,7 +73,7 @@ async function readGymSelection(store) {
 }
 
 export async function openWorkoutStore() {
-  const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 2);
+  const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 3);
   const db = await new Promise((resolve,reject) => {
     let blocked = false;
     opening.onupgradeneeded = ({oldVersion}) => {
@@ -70,6 +88,11 @@ export async function openWorkoutStore() {
       if (oldVersion < 2) {
         database.createObjectStore('gyms',{keyPath:'id'});
         database.createObjectStore('gymSelection');
+      }
+      if (oldVersion < 3) {
+        const exercises = database.createObjectStore('exercises',{keyPath:'id'});
+        exercises.createIndex('bib','bib',{unique:true});
+        database.createObjectStore('exerciseIntents');
       }
     };
     opening.onsuccess = () => blocked ? opening.result.close() : resolve(opening.result);
@@ -100,6 +123,43 @@ export async function openWorkoutStore() {
       throw error;
     }
   }
+  function insertExercise(id,draft,source) {
+    return run('readwrite', async (exercises,intents) => {
+      exerciseId(id);
+      const fields = normalizeExerciseDraft(draft);
+      if (source) {
+        exerciseId(source.id);
+        exerciseRevision(source.revision);
+        if (source.id === id) throw new TypeError('Copy requires a new exercise ID');
+      }
+      const current = await request(exercises.get(id));
+      const receipt = await request(intents.get(id));
+      // Reconcile a committed insert before checking the source again: either
+      // row may have been edited since the original commit.
+      if (current || receipt) {
+        if (current && receipt && receipt.source?.id === source?.id &&
+            receipt.source?.revision === source?.revision && sameExerciseText(receipt.fields,fields)) {
+          return {status:'unchanged',exercise:current};
+        }
+        return {status:'stale',exercise:current};
+      }
+      if (source) {
+        const original = await request(exercises.get(source.id));
+        if (!original) return {status:'missing'};
+        if (original.revision !== source.revision) return {status:'stale',exercise:original};
+      }
+      const lastBib = (await request(intents.get(bibCounter))) ?? 0;
+      if (!Number.isSafeInteger(lastBib) || lastBib < 0 || lastBib === Number.MAX_SAFE_INTEGER) {
+        throw new RangeError('Invalid exercise bib allocation');
+      }
+      const bib = lastBib + 1;
+      const exercise = {id,revision:1,bib,...fields,origin:'personal'};
+      await request(intents.put(bib,bibCounter));
+      await request(exercises.add(exercise));
+      await request(intents.add({source,fields},id));
+      return {status:'saved',exercise};
+    },exerciseInsert);
+  }
   async function attach(session, sets) {
     if (!session) return session;
     const last = savedSetId(session);
@@ -118,6 +178,26 @@ export async function openWorkoutStore() {
     return defaultTemplate();
   }
   return {
+    readExercises: (query = '') => run('readonly', async exercises =>
+      searchExercises(await request(exercises.getAll()),query),exerciseRows),
+    readExercise: id => run('readonly', exercises => request(exercises.get(exerciseId(id))),exerciseRows),
+    createExercise: (id,draft) => insertExercise(id,draft,null),
+    copyExercise: (id,sourceId,sourceRevision,draft) =>
+      insertExercise(id,draft,{id:sourceId,revision:sourceRevision}),
+    editExercise: (id,expectedRevision,draft) => run('readwrite', async exercises => {
+      exerciseId(id);
+      exerciseRevision(expectedRevision);
+      const fields = normalizeExerciseDraft(draft);
+      const current = await request(exercises.get(id));
+      if (!current) return {status:'missing'};
+      if (current.revision !== expectedRevision) return {status:'stale',exercise:current};
+      if (sameExerciseText(current,fields)) return {status:'unchanged',exercise:current};
+      const revision = current.revision+1;
+      exerciseRevision(revision);
+      const exercise = {...current,...fields,revision};
+      await request(exercises.put(exercise));
+      return {status:'saved',exercise};
+    },exerciseRows),
     readGyms: () => run('readonly', async (gyms,selection) => ({
       profiles:await request(gyms.getAll()), selection:await readGymSelection(selection)
     }),gymStores),

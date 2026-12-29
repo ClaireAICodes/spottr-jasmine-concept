@@ -14,6 +14,7 @@ const {exerciseSettings} = require('./settings-browser.cjs');
 const {exerciseGymUI} = require('./gym-ui-browser.cjs');
 const {exerciseGymLocation} = require('./gym-location-browser.cjs');
 const {exerciseGyms} = require('./gym-browser.cjs');
+const {exerciseLibrary} = require('./exercise-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
 const mime = {'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
@@ -82,6 +83,7 @@ async function finishLineup(page) {
   try {
     if (process.env.SPOTTR_GYM_LOCATION_ONLY === '1') return await exerciseGymLocation({browser,url,abortNext,blockWrites,evidence});
     if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
+    if (process.env.SPOTTR_EXERCISE_ONLY === '1') return await exerciseLibrary({browser,url,abortNext});
     if (process.env.SPOTTR_GYM_ONLY === '1') return await exerciseGyms({browser,url,abortNext});
     if (process.env.SPOTTR_SETTINGS_ONLY === '1') return await exerciseSettings({browser,url,evidence,abortNext,blockWrites});
     if (process.env.SPOTTR_CLOSEOUT_ONLY === '1') return await exerciseCloseout({browser,url,evidence,abortNext});

@@ -62,7 +62,7 @@ async function exerciseGyms({browser,url,abortNext}) {
     const b = await ctx.newPage();
     await b.goto(url);
     await open(b);
-    assert.deepEqual(await snapshot(a),{...before,version:2});
+    assert.deepEqual(await snapshot(a),{...before,version:3});
     assert.deepEqual(await call(a,'readGyms'),{profiles:[],selection:empty});
     const draft = {name:' Foundry ',address:'',point:{latitude:1,longitude:2,accuracy:3}};
     await a.evaluate(() => {
@@ -116,8 +116,8 @@ async function exerciseGyms({browser,url,abortNext}) {
     assert.deepEqual((await call(b,'readGyms')).selection,cleared.selection);
     assert.deepEqual(await call(b,'read'),oldRead);
     assert.equal(await call(b,'readPrCelebrations'),false);
-    assert.deepEqual(await snapshot(b),{...before,version:2});
-    console.log('S03a gyms: real v1→v2 upgrade, S02 isolation, strict rollback, idempotence, stale tabs and reopen PASS');
+    assert.deepEqual(await snapshot(b),{...before,version:3});
+    console.log('S03a gyms: real v1→v3 upgrade, S02 isolation, strict rollback, idempotence, stale tabs and reopen PASS');
   } finally { await ctx.close(); }
 }
 
