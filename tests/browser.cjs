@@ -90,6 +90,7 @@ async function finishLineup(page) {
     if (process.env.SPOTTR_GYM_LOCATION_ONLY === '1') return await exerciseGymLocation({browser,url,abortNext,blockWrites,evidence});
     if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
     if (process.env.SPOTTR_SNAPSHOT_ONLY === '1') return await exerciseSnapshots({browser,url,abortNext,blockWrites});
+    if (process.env.SPOTTR_READY_MEDIA_ONLY === '1') return await require('./ready-media-browser.cjs').exerciseReadyMedia({browser,url,evidence,denyOrigin:value=>{originDenied=value;}});
     if (process.env.SPOTTR_EXERCISE_COPY_ONLY === '1') return await require('./exercise-copy-browser.cjs').exerciseCopy({browser,url,abortNext});
     if (process.env.SPOTTR_EXERCISE_EDITOR_ONLY === '1') return await require('./exercise-editor-browser.cjs').exerciseEditor({browser,url,abortNext});
     if (process.env.SPOTTR_LOCAL_VIEWER_ONLY === '1') return await require('./local-media-viewer-browser.cjs').exerciseViewer({browser,url,blockWrites,evidence,denyOrigin:value=>{originDenied=value;}});

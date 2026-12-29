@@ -10,6 +10,7 @@ import {gymViews, homeGymTag} from './gym-view.mjs';
 
 import {exerciseViews} from './exercise-view.mjs';
 import {localMediaViewer} from './local-media-viewer.mjs';
+import {mountSetupFrames} from './exercise-setup-frames.mjs';
 import {primaryRail, primaryTabs} from './primary-rail.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -46,7 +47,17 @@ function tick(){
   face.classList.toggle('long',time.length>5);
 }
 setInterval(tick,500);
-const setup = p => p.setup || p.exerciseId===demo.exerciseId ? `<div class="setup ready-setup">${p.exerciseId===demo.exerciseId?'<img alt="" src="press.svg">':''}<span dir="auto">${escape(p.setup)}</span></div>` : '';
+function readySetup(p, hasFrames) {
+  const notes = p.setup || '';
+  const long = notes.length > 96 || notes.split('\n').length > 2;
+  if (long) {
+    const preview = notes.trim().replace(/\s+/gu,' ');
+    const excerpt = Array.from(preview).slice(0,64).join('').trimEnd();
+    return `<details class="ready-notes"><summary><span><strong>Setup notes</strong><span dir="auto">${escape(excerpt)}${excerpt!==preview?'…':''}</span></span></summary><p class="exercise-notes" dir="auto">${escape(notes)}</p></details>`;
+  }
+  const art = !hasFrames && p.exerciseId===demo.exerciseId;
+  return notes || art ? `<div class="setup ready-setup">${art?'<img alt="" src="press.svg">':''}<span dir="auto">${escape(notes)}</span></div>` : '';
+}
 const issue='<div id="notice" role="alert"></div>';
 function alertUser(message){const box=$('#notice');box.className='problem';box.textContent=message;}
 function revealRecovery(alert) {
@@ -56,8 +67,11 @@ function revealRecovery(alert) {
   alert.scrollIntoView({block:'center',behavior:'instant'});
 }
 const mediaViewer = localMediaViewer();
+let disposeReadyFrames;
 function frame(body,floor=true,id='',subview,viewClass='',primary){
   mediaViewer.dispose();
+  disposeReadyFrames?.();
+  disposeReadyFrames=undefined;
   library.disposeFrames();
   sheet = subview;
   presented = undefined;
@@ -145,9 +159,13 @@ function floor(celebrate=false,reconciled=false){
   const note = feedback?`<p class="feedback">${escape(feedback)}</p>`:'';
   feedback = '';
   switch(c.phase){
-    case 'ready':
-      frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${setup(p)}<div class="load"><div class="flex target-heading"><strong class="lab">Target</strong>${c.lineup?button('adjust','Adjust','adjust'):''}</div><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}<div id="target-copy"></div>${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`);
+    case 'ready': {
+      const items = c.lineup?.find(row=>row.id===p.occurrenceId)?.media ?? [];
+      const frames = items.length ? '<div class="ready-frames" role="region" aria-labelledby="exercise-setup-title"></div>' : '';
+      frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${readySetup(p,!!frames)}${frames}<div class="load"><div class="flex target-heading"><strong class="lab">Target</strong>${c.lineup?button('adjust','Adjust','adjust'):''}</div><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}<div id="target-copy"></div>${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`);
+      if (frames) disposeReadyFrames=mountSetupFrames($('.ready-frames'),items,{viewer:mediaViewer,readAsset:key=>store.readMediaAsset(key)});
       placeReadySlip();fillTargetSlip();return;
+    }
     case 'active':return frame(`<strong class="lab">Lifting · ${set}</strong><h1>${name}</h1>${clock('Set elapsed')}<p>Target: ${escape(target(p))}</p>${issue}${button('end','End set')}`);
     case 'confirm':
       frame(`<h1>Confirm set</h1><p>${name} · ${set} · ${duration(c.ended-c.started)}</p><div class="values">${input('kg','Actual kg','decimal')}${input('reps','Reps','numeric')}</div><p>Plan: ${escape(target(p))}</p>${issue}${button('commit','Log set →')}${button('cancel','Back to set','link')}`);

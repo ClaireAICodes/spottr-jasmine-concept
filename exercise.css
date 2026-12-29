@@ -160,3 +160,10 @@ html:has(.local-media-viewer[open]) {overflow:hidden;}
 .local-media-stage > img,.local-media-stage > video {display:block;width:100%;max-height:min(64dvh,580px);object-fit:contain;border-radius:8px;}
 .local-media-stage > video {min-height:120px;background:var(--ink);}
 @media(min-width:740px) {.local-media-viewer {padding:18px;}.exercise-setup-strip button {min-height:66px;}}
+.ready-frames h2 {font-size:16px;letter-spacing:normal;}
+.ready-frames .exercise-setup-strip {grid-template-columns:repeat(auto-fit,48px);gap:5px;margin-top:5px;}
+.ready-frames .exercise-setup-strip button {min-height:48px;}
+.ready-notes {background:#edf2ff;padding-inline:10px;}
+.ready-notes summary {min-height:44px;padding-block:4px;font-size:14px;transform:none;}
+.ready-notes summary span {display:block;overflow-wrap:anywhere;}
+.floor .ready-notes p {text-align:start;color:var(--ink);}
