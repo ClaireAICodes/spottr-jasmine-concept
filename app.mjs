@@ -289,7 +289,11 @@ async function navigate(){
     }
     if (uncertainFinish && c?.id===uncertainFinish.id && c.phase==='finish') return reconcileFinish(uncertainFinish);
     if (canQueue() && (['queue','review'].includes(state.spottr) || ['skip','adjust'].includes(state.spottr) && c.phase==='ready')) renderSheet(state.spottr);
-    else floor();
+    else {
+      const readFailed = $('#home')?.tagName==='SECTION' && await preferenceUnavailable();
+      floor();
+      if (readFailed) alertUser(missingPreference);
+    }
     if (focus && focus!=='heading') $('#'+focus)?.focus();
   } catch { alertUser('Could not open progress on this device. Try again.'); }
   finally {lock(false);}
@@ -637,6 +641,7 @@ async function commit(action){
     if (set) return showReconciledHistory(session);
     showReceipt(session,saved.fresh);
   } else {
+    if (history.state?.spottr!=='floor' || history.state.session!==c.id) return;
     const celebrate = saved.fresh && saved.prCelebrations===true;
     floor(celebrate);
     const r = c.result;

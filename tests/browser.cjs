@@ -26,14 +26,14 @@ const server = createServer(async (req,res) => {
 
 // Hold a real overlapping write transaction with pending IDB requests. The
 // app's write cannot acquire the store until the external transaction releases.
-async function blockWrites(page) {
-  await page.evaluate(() => new Promise((resolve,reject) => {
+async function blockWrites(page,storeName='sets') {
+  await page.evaluate(storeName => new Promise((resolve,reject) => {
     const opening = indexedDB.open(`spottr-s01:${location.pathname}`,1);
     opening.onerror = () => reject(opening.error);
     opening.onsuccess = () => {
       const db = opening.result;
-      const tx = db.transaction('sets','readwrite');
-      const store = tx.objectStore('sets');
+      const tx = db.transaction(storeName,'readwrite');
+      const store = tx.objectStore(storeName);
       window.releaseWrites = false;
       tx.oncomplete = () => db.close();
       const keepAlive = () => {
@@ -41,7 +41,7 @@ async function blockWrites(page) {
       };
       store.count().onsuccess = () => { keepAlive(); resolve(); };
     };
-  }));
+  }),storeName);
 }
 
 // Abort the real transaction AFTER a write request succeeds. No production
@@ -77,7 +77,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
-    if (process.env.SPOTTR_SETTINGS_ONLY === '1') return await exerciseSettings({browser,url,evidence,abortNext});
+    if (process.env.SPOTTR_SETTINGS_ONLY === '1') return await exerciseSettings({browser,url,evidence,abortNext,blockWrites});
     if (process.env.SPOTTR_CLOSEOUT_ONLY === '1') return await exerciseCloseout({browser,url,evidence,abortNext});
     if (process.env.SPOTTR_PREFERENCE_ONLY === '1') return await exercisePreference({browser,url,abortNext});
     if (process.env.SPOTTR_TEMPLATE_ONLY === '1') return await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
@@ -171,7 +171,8 @@ async function finishLineup(page) {
           await page.waitForFunction(() => document.querySelector('[role=timer]').textContent !== '00:00');
           await page.reload(); await click('open'); await wait('#stop');
           assert.notEqual(await $('[role=timer]').innerText(),'00:00');
-          assert.equal(await $('.award').evaluate(el => getComputedStyle(el).animationName),'none');
+          assert.equal(await $('.award').count(),0);
+          assert.match(await $('.quiet-pr').innerText(),/Weight PR.*82.5 kg[\s\S]*Set volume PR.*742.5 kg/);
         }
         await click('stop'); await finishLineup(page);
         if (name === 'weight-finish-retry') await abortNext(page,'delete','meta','active');
@@ -230,7 +231,8 @@ async function finishLineup(page) {
       await first.locator('#stop').waitFor();
       await second.locator('#commit').click();
       await second.locator('#stop').waitFor();
-      assert.equal(await second.locator('.award').evaluate(el => getComputedStyle(el).animationName),'none');
+      assert.equal(await second.locator('.award').count(),0);
+      assert.match(await second.locator('.quiet-pr').innerText(),/Weight PR.*82.5 kg[\s\S]*Set volume PR.*742.5 kg/);
       assert.equal(await second.locator('#status').innerText(),'');
       await first.locator('#stop').click(); await finishLineup(first);
       await second.reload(); await second.locator('#open').click();
@@ -324,6 +326,6 @@ async function finishLineup(page) {
     await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
     await exercisePreference({browser,url,abortNext});
     await exerciseCloseout({browser,url,evidence,abortNext});
-    await exerciseSettings({browser,url,evidence,abortNext});
+    await exerciseSettings({browser,url,evidence,abortNext,blockWrites});
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());

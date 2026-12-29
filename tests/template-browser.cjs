@@ -130,7 +130,8 @@ async function decisions({browser,url,evidence,abortNext},choice) {
     const elapsed = await timer(page);
     await offlineOpen(page);await $('#copy-receipt').waitFor();
     assert.equal(await $('#save-template').count(),0);assert.ok(await timer(page)>=elapsed);
-    assert.equal(await $('.award').evaluate(el=>getComputedStyle(el).animationName),'none');
+    assert.equal(await $('.award').count(),0);
+    assert.match(await text('.quiet-pr'),/Weight PR.*85 kg[\s\S]*Set volume PR.*680 kg/);
     await click('stop');await heading('Chest press');assert.match(await text('.load'),/80 kg × 8 reps/);
     await finish(page,4);
     await $('.closeout-review summary').click();
