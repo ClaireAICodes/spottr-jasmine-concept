@@ -15,6 +15,7 @@ const {exerciseGymUI} = require('./gym-ui-browser.cjs');
 const {exerciseGymLocation} = require('./gym-location-browser.cjs');
 const {exerciseGyms} = require('./gym-browser.cjs');
 const {exerciseLibrary} = require('./exercise-browser.cjs');
+const {exerciseLibraryUI} = require('./exercise-ui-browser.cjs');
 const {exerciseSnapshots} = require('./snapshot-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
@@ -85,6 +86,7 @@ async function finishLineup(page) {
     if (process.env.SPOTTR_GYM_LOCATION_ONLY === '1') return await exerciseGymLocation({browser,url,abortNext,blockWrites,evidence});
     if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
     if (process.env.SPOTTR_SNAPSHOT_ONLY === '1') return await exerciseSnapshots({browser,url,abortNext,blockWrites});
+    if (process.env.SPOTTR_EXERCISE_UI_ONLY === '1') return await exerciseLibraryUI({browser,url,blockWrites});
     if (process.env.SPOTTR_EXERCISE_ONLY === '1') return await exerciseLibrary({browser,url,abortNext});
     if (process.env.SPOTTR_GYM_ONLY === '1') return await exerciseGyms({browser,url,abortNext});
     if (process.env.SPOTTR_SETTINGS_ONLY === '1') return await exerciseSettings({browser,url,evidence,abortNext,blockWrites});
@@ -332,6 +334,7 @@ async function finishLineup(page) {
       } finally { await ctx.close(); }
     }
     console.log(`${journeys.length + 1 + cases.length} S01 regression journeys passed`);
+    await exerciseLibraryUI({browser,url,blockWrites});
     await exerciseSnapshots({browser,url,abortNext,blockWrites});
     await exerciseQueue({browser,url,evidence,abortNext});
     await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});

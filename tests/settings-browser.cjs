@@ -12,7 +12,7 @@ async function exerciseSettings({browser,url,evidence,abortNext,blockWrites}) {
     const heading = (name,tab=page) => tab.getByRole('heading',{name,exact:true,level:1});
     const toggle = (tab=page) => tab.getByRole('switch',{name:'PR celebrations',exact:true});
     const settings = async (tab=page) => {
-      await tab.getByRole('button',{name:'Settings',exact:true}).click({timeout:5000});
+      await tab.locator('#settings').click({timeout:5000});
       await heading('Settings',tab).waitFor();
     };
     const checked = (value,tab=page) => tab.waitForFunction(value =>

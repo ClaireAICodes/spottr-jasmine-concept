@@ -1,0 +1,122 @@
+import {escape} from './queue.mjs';
+import {exerciseSearchKey, searchExercises} from './exercise.mjs';
+import {icon} from './primary-rail.mjs';
+
+const brand='<b class="brand">spottr<span>.</span></b>';
+const mast=`<div class="exercise-mast"><h1>Exercises</h1><p>All gyms · On this device</p><img src="spot.svg" alt=""></div>`;
+const bib = ({bib}) => `<span class="exercise-bib">#${String(bib).padStart(2,'0')}</span>`;
+const meta = row => `<bdi>${escape(row.category || 'Uncategorised')}</bdi>${row.origin==='imported'?' · Imported':''}`;
+const back = '<button class="link" id="exercise-back">← Back to Exercises</button>';
+const focus = el => {
+  el?.focus({preventScroll:true});
+  el?.scrollIntoView({block:'nearest',behavior:'instant'});
+};
+
+export function exerciseViews({getStore,frame,navigate,reveal}) {
+  function show(header, body, primary) {
+    frame(`<header>${header}</header>${body}`,false,'exercise-screen',undefined,'exercise-screen',primary);
+    return document.getElementById('exercise-screen');
+  }
+  function backToList(state) {
+    if (state.fromList) history.back();
+    else {
+      history.replaceState({spottr:'exercises'},'');
+      navigate();
+    }
+  }
+  function detailFrame(state, body) {
+    const panel=show(back,body);
+    panel.querySelector('#exercise-back').onclick=event=>{
+      event.currentTarget.disabled=true;
+      backToList(state);
+    };
+    return panel;
+  }
+  function failure(panel, retry) {
+    const notice=panel.querySelector('.exercise-read-error');
+    notice.innerHTML='<p class="problem" role="alert">Couldn’t load exercises</p><button class="link">Retry</button>';
+    notice.lastElementChild.onclick=retry;
+    reveal(notice.firstElementChild);
+  }
+  async function list(state) {
+    const panel=show(brand,`<div class="exercise-split"><div>${mast}<div class="exercise-search-area"></div></div><div class="exercise-results" aria-busy="true"><p role="status">Loading exercises…</p></div></div>`, 'exercises');
+    const results=panel.querySelector('.exercise-results');
+    const stillHere=()=>panel.isConnected && history.state===state;
+    let rows;
+    try {rows=await getStore().readExercises();}
+    catch {
+      if (!stillHere()) return;
+      results.removeAttribute('aria-busy');
+      results.innerHTML='<div class="exercise-read-error"></div>';
+      failure(panel,()=>list(history.state));
+      return;
+    }
+    if (!stillHere()) return;
+    results.removeAttribute('aria-busy');
+    if (!rows.length) {
+      results.innerHTML='<div class="exercise-empty"><h2>No exercises yet</h2><p>Your library is shared across all gyms.</p></div>';
+      if (state.returnTo?.id) focus(document.getElementById(state.returnTo.id));
+      return;
+    }
+
+    const names=new Map();
+    for (const row of rows) {
+      const name=exerciseSearchKey(row.name);
+      names.set(name,(names.get(name) ?? 0)+1);
+    }
+    function cue(row) {
+      if (!row.setup.trim() || names.get(exerciseSearchKey(row.name))<2) return '';
+      const text=Array.from(row.setup);
+      return `<small dir="auto" class="exercise-cue">${escape(text.slice(0,48).join(''))}${text.length>48?'…':''}</small>`;
+    }
+    panel.querySelector('.exercise-search-area').innerHTML=`<div class="exercise-search">${icon('M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0')}<input type="search" id="exercise-query" dir="auto" aria-label="Search exercises by name or category" placeholder="Name or category"><button class="link" id="exercise-clear" aria-label="Clear search">Clear</button></div>`;
+    results.innerHTML='<p class="lab exercise-count" role="status"></p><div class="exercise-rows"></div>';
+    const input=panel.querySelector('input'), clear=panel.querySelector('#exercise-clear');
+    const roster=results.querySelector('.exercise-rows');
+    input.value=state.query ?? '';
+    function filter() {
+      const query=input.value;
+      const hits=searchExercises(rows,query);
+      clear.hidden=!query;
+      results.querySelector('[role=status]').textContent=query.trim()?`${hits.length} of ${rows.length} exercises`:`${hits.length} exercise${hits.length===1?'':'s'}`;
+      roster.innerHTML=hits.length?`<ul>${hits.map(row=>`<li><button class="exercise-row" data-exercise-id="${escape(row.id)}">${bib(row)}<span><b dir="auto">${escape(row.name)}</b><small>${meta(row)}</small>${cue(row)}</span>${icon('M9 5l7 7-7 7')}</button></li>`).join('')}</ul>`:
+        '<div class="exercise-empty"><h2>No matches</h2><p>Check the spelling or try a category.</p><button class="link" data-clear-query>Clear search</button></div>';
+    }
+    function changeQuery() {
+      history.replaceState({...history.state,query:input.value},'');
+      filter();
+    }
+    function reset() {input.value='';changeQuery();focus(input);}
+    input.oninput=changeQuery;
+    clear.onclick=reset;
+    roster.onclick=event=>{
+      if (event.target.closest('[data-clear-query]')) return reset();
+      const exerciseId=event.target.closest('[data-exercise-id]')?.dataset.exerciseId;
+      if (!exerciseId) return;
+      history.replaceState({...history.state,returnTo:{exerciseId,y:panel.closest('main').scrollTop}},'');
+      history.pushState({spottr:'exercise',exerciseId,fromList:true},'');
+      navigate();
+    };
+    filter();
+    if (state.returnTo) {
+      const {id,exerciseId,y}=state.returnTo;
+      panel.closest('main').scrollTop=y ?? 0;
+      const row=[...roster.querySelectorAll('[data-exercise-id]')].find(button=>button.dataset.exerciseId===exerciseId);
+      focus(id?document.getElementById(id):row ?? input);
+    }
+  }
+  async function detail(state) {
+    if (typeof state.exerciseId!=='string' || !state.exerciseId) return detailFrame(state,'<h1>Exercise unavailable</h1>');
+    const panel=detailFrame(state,'<h1>Exercise</h1><div class="exercise-read-error"><p role="status">Loading exercise…</p></div>');
+    let row;
+    try {row=await getStore().readExercise(state.exerciseId);}
+    catch {
+      if (panel.isConnected && history.state===state) failure(panel,()=>detail(history.state));
+      return;
+    }
+    if (!panel.isConnected || history.state!==state) return;
+    if (!row) return detailFrame(state,'<h1>Exercise unavailable</h1>');
+    detailFrame(state,`<div class="exercise-split"><div class="exercise-patch">${bib(row)}<h1 dir="auto">${escape(row.name)}</h1><p>${meta(row)}</p></div><div><h2>Notes &amp; setup</h2><p dir="auto" class="exercise-notes">${escape(row.setup || 'No notes yet.')}</p></div></div>`);
+  }
+  return {list,detail};
+}

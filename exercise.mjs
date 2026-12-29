@@ -4,7 +4,7 @@ export function normalizeExerciseDraft({name,category = '',setup = ''} = {}) {
   return {name:name.trim(),category,setup};
 }
 
-function searchKey(text) {
+export function exerciseSearchKey(text) {
   // Fold per code point so contextual lowercasing cannot distinguish sigma forms.
   // Keep dotless i distinct; expand both forms of sharp s. Uppercase Cherokee
   // is the Unicode fold (rather than lowercase as for most other scripts).
@@ -17,9 +17,9 @@ function searchKey(text) {
 }
 
 export function searchExercises(exercises,query = '') {
-  const key = searchKey(query);
-  return exercises.map(exercise => ({exercise,name:searchKey(exercise.name)}))
-    .filter(({exercise,name}) => !key || name.includes(key) || searchKey(exercise.category).includes(key))
+  const key = exerciseSearchKey(query);
+  return exercises.map(exercise => ({exercise,name:exerciseSearchKey(exercise.name)}))
+    .filter(({exercise,name}) => !key || name.includes(key) || exerciseSearchKey(exercise.category).includes(key))
     .sort((a,b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || a.exercise.bib-b.exercise.bib)
     .map(({exercise}) => exercise);
 }

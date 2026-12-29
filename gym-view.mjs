@@ -135,7 +135,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     }
   }
   function open() {
-    history.replaceState({spottr:'home',fromGyms:{id:'my-gyms',y:scrollY}},'');
+    history.replaceState({spottr:'home',fromGyms:{id:'my-gyms',y:document.querySelector('main').scrollTop}},'');
     history.pushState({spottr:'gyms',fromHome:true},'');
     navigate();
   }

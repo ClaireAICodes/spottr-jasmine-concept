@@ -238,7 +238,13 @@ async function conflicts({browser,url,evidence}) {
       await fit(b);if (kind==='changed') await shot(b,evidence,'short-source-conflict');
       await y.click('stop');await finish(b,4);
       await y.click('history');await y.$('.closeout-entry[open] summary').waitFor();assert.deepEqual(await y.$('.logged-actual').allTextContents(),['85 kg × 8 reps']);
-      await y.click('home');assert.match(await y.text('.days'),kind==='changed'?/82 kg × 8 reps/:/80 kg × 8 reps/);
+      await y.click('home');
+      if (kind==='deleted' || kind==='ambiguous') {
+        // A broken future template now requires repair, not a demo fallback.
+        await b.getByRole('alert').getByText(/needs repair/).waitFor();
+        assert.equal(await y.$('#open').count(),0);
+        assert.doesNotMatch(await y.text('.days'),/80 kg × 8 reps/);
+      } else assert.match(await y.text('.days'),kind==='changed'?/82 kg × 8 reps/:/80 kg × 8 reps/);
       console.log(`${kind} rejects stale consent; saved actual remains immutable PASS`);
     } finally {await ctx.close();}
   }

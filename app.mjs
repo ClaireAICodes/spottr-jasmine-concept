@@ -1,16 +1,19 @@
 import {demo, plannedSet, savedSetId, validate} from './workout.mjs';
-import {DatabaseUpgradeBlocked, openWorkoutStore} from './save.mjs';
+import {DatabaseUpgradeBlocked, WorkoutExerciseUnavailable, WorkoutTemplateUnavailable, openWorkoutStore} from './save.mjs';
 import {escape, label, strips} from './queue.mjs';
-import {templateOffer, usableTemplate} from './template.mjs';
+import {templateOffer} from './template.mjs';
 import {copyConflict, orderReview, receipt, scopeNote, target, targetSlip} from './template-view.mjs';
 
 import {summarize} from './summary.mjs';
 import {entry, ledger, metadata, score} from './closeout.mjs';
 import {gymViews, homeGymTag} from './gym-view.mjs';
 
+import {exerciseViews} from './exercise-view.mjs';
+import {primaryRail, primaryTabs} from './primary-rail.mjs';
+
 const $ = selector => document.querySelector(selector);
 const shortFloor = matchMedia('(max-height:650px)');
-let store, c, future, log = [], busy = false;
+let store, c, future, previewError, log = [], busy = false;
 let copyWrite, presented, editSlot, freshReceipt=false;
 let uncertainFinish;
 let draftWrites = Promise.resolve();
@@ -42,7 +45,7 @@ function tick(){
   face.classList.toggle('long',time.length>5);
 }
 setInterval(tick,500);
-const setup='<div class="setup"><img alt="" src="press.svg"><span>Seat 4<small>Keep wrists straight.</small></span></div>';
+const setup = p => p.setup || p.exerciseId===demo.exerciseId ? `<div class="setup ready-setup">${p.exerciseId===demo.exerciseId?'<img alt="" src="press.svg">':''}<span dir="auto">${escape(p.setup)}</span></div>` : '';
 const issue='<div id="notice" role="alert"></div>';
 function alertUser(message){const box=$('#notice');box.className='problem';box.textContent=message;}
 function revealRecovery(alert) {
@@ -51,24 +54,60 @@ function revealRecovery(alert) {
   alert.focus({preventScroll:true});
   alert.scrollIntoView({block:'center',behavior:'instant'});
 }
-function frame(body,floor=true,id='',subview,viewClass=''){
+function frame(body,floor=true,id='',subview,viewClass='',primary){
   sheet = subview;
   presented = undefined;
-  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home','↙ Home','link')}${floor?'<strong class="lab">Upper body</strong>':''}${badge('Demo')}</div>`;
+  const parent=history.state?.fromPrimary;
+  const backLabel=primary && primaryTabs.includes(parent) && parent!=='home'?`← Back to ${parent[0].toUpperCase()+parent.slice(1)}`:'↙ Home';
+  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home',backLabel,'link')}${floor?'<strong class="lab">Upper body</strong>':''}${badge('Demo')}</div>`;
   $('main').innerHTML=`<section id="${id}" class="${sheet==='queue'?'sheet':sheet==='review'?'floor template-review':floor?'floor':''} ${viewClass}"><div class="wrap">${id?'':head}${body}</div></section>`;
+  document.body.classList.toggle('with-primary-rail',!!primary);
+  primaryRail(primary,openPrimary);
+  $('main').scrollTop=0;
   const h=$('h1');h.tabIndex=-1;h.focus({preventScroll:true});scrollTo(0,0);document.title=h.innerText+' · Spottr';tick();
 }
 const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
 const gyms = gymViews({getStore:()=>store, frame, reveal:revealRecovery, navigate});
+const library = exerciseViews({getStore:()=>store,frame,navigate,reveal:revealRecovery});
+const repairNeeded = error => error instanceof WorkoutExerciseUnavailable || error instanceof WorkoutTemplateUnavailable;
+const repairMessage = 'This workout needs repair before it can start. Its template or a linked exercise is unavailable.';
+async function refreshHome() {
+  ({current:c,history:log}=await store.read());
+  future = previewError = undefined;
+  if (!c) {
+    try {future = await store.readTemplatePreview();}
+    catch (error) {previewError = error;}
+  }
+}
+function restorePrimary({id,y}) {
+  $('main').scrollTop=y ?? 0;
+  const target=document.getElementById(id);
+  target?.focus({preventScroll:true});
+  target?.scrollIntoView({block:'nearest',behavior:'instant'});
+}
+function openPrimary(tab, id=`rail-${tab}`) {
+  if (busy || closingSheet) return;
+  const state=history.state;
+  if (state?.spottr===tab) return;
+  if (tab==='home' && state?.fromPrimary==='home') return history.back();
+  if (primaryTabs.includes(state?.spottr)) {
+    history.replaceState({...state,returnTo:{id,y:$('main').scrollTop}},'');
+  }
+  history.pushState({spottr:tab,fromPrimary:primaryTabs.includes(state?.spottr)?state.spottr:undefined,
+    ...(tab==='home' && state?.spottr==='exercises'?{returnTo:{id:'rail-exercises',y:0}}:{}),
+    ...(tab==='history' && state?.spottr==='receipt'?{session:state.session}:{})},'');
+  return navigate();
+}
 function home(){
   $('#status').textContent='';
   const p = c && plan();
-  const first = usableTemplate(future) && future.id===demo.templateId ? future.rows[0] : undefined;
+  const first = future?.rows[0];
   frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${button('settings','Settings','link')}${badge('Fictional demo')}</div>
-  <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':`${escape(first?.exercise ?? demo.exercise)}<br>Set 1 of ${first?.slots.length ?? 3}`}</div></div>${button('open',(c?'Resume':'Start')+' workout →')}</div>
-  <div class="days">${homeGymTag}<h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):target(first?.slots[0] ?? demo)} · On this device</p></div>
-  <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home');
+  <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':first?`${escape(first.exercise)}<br>Set 1 of ${first.slots.length}`:'Workout unavailable'}</div></div>${c || first?button('open',(c?'Resume':'Start')+' workout →'):repairNeeded(previewError)?'':button('retry-preview','Retry workout preview','link')}</div>
+  <div class="days">${homeGymTag}<h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):first?target(first.slots[0]):'No target available'} · On this device</p></div>
+  <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home',undefined,'','home');
+  if (previewError) alertUser(repairNeeded(previewError)?repairMessage:'Could not load the next workout. Try again.');
   gyms.fillHomeTag();
 }
 function input(id,label,mode){return `<div><label for="${id}"><span class="lab">${label}</span><input id="${id}" inputmode="${mode}" autocomplete="off" aria-describedby="notice"></label><div class="steps">${[-1,1].map(n=>`<button class="alt" data-field="${id}" data-step="${n}" aria-label="${n<0?'Decrease':'Increase'} ${id} by ${id==='kg'?'2.5':'1'}">${n<0?'−':'+'}</button>`).join('')}</div></div>`;}
@@ -96,7 +135,7 @@ function floor(celebrate=false,reconciled=false){
   feedback = '';
   switch(c.phase){
     case 'ready':
-      frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${p.exerciseId===demo.exerciseId?setup:`<div class="setup"><span>${escape(p.setup)}</span></div>`}<div class="load"><div class="flex target-heading"><strong class="lab">Target</strong>${c.lineup?button('adjust','Adjust','adjust'):''}</div><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}<div id="target-copy"></div>${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`);
+      frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${setup(p)}<div class="load"><div class="flex target-heading"><strong class="lab">Target</strong>${c.lineup?button('adjust','Adjust','adjust'):''}</div><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}<div id="target-copy"></div>${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`);
       placeReadySlip();fillTargetSlip();return;
     case 'active':return frame(`<strong class="lab">Lifting · ${set}</strong><h1>${name}</h1>${clock('Set elapsed')}<p>Target: ${escape(target(p))}</p>${issue}${button('end','End set')}`);
     case 'confirm':
@@ -127,7 +166,7 @@ function archived(session, options) {
 function historyView(selected,quiet=false,error=false) {
   const found = selected && log.some(row=>row.id===selected);
   frame(`<h1>History</h1>${issue}${error || selected&&!found?retryRead:log.map(row=>archived(row,{open:row.id===selected,quiet})).join('')||'<p>No finished workouts yet.</p>'}`,
-    false,'',undefined,'closeout archive');
+    false,'',undefined,'closeout archive','history');
   if (error || selected&&!found) {alertUser(cannotRead);return revealRecovery($('#notice'));}
   if (found && !quiet) {
     const row = $('details[open] summary');
@@ -205,12 +244,14 @@ function closeSheet(focus=sheet,steps=1){
 
 history.scrollRestoration='manual';
 const gymRoutes = ['gyms','gym-editor'];
-if (!gymRoutes.includes(history.state?.spottr)) history.replaceState({spottr:'home'},'');
+const retainedRoute = state => gymRoutes.includes(state?.spottr) || ['exercises','exercise'].includes(state?.spottr) ||
+  ['history','settings'].includes(state?.spottr) && state.fromPrimary==='exercises';
+if (!retainedRoute(history.state)) history.replaceState({spottr:'home'},'');
 const missingPreference = 'Could not read PR celebrations on this device.';
 function settingsView() {
   frame(`<h1>Settings</h1><div class="preference"><h2>Personal records</h2>
     <p id="pr-hint">Turn off the trophy and stamp during rest. Weight and set volume PRs are always tracked and shown in History.</p>
-    ${issue}<div id="preference-control"></div><p id="preference-status" role="status"></p></div>`,false,'',undefined,'settings');
+    ${issue}<div id="preference-control"></div><p id="preference-status" role="status"></p></div>`,false,'',undefined,'settings','settings');
   $('#status').textContent='';
   return changePreference();
 }
@@ -268,15 +309,23 @@ async function navigate(){
   const focus = returnFocus ?? (state?.spottr==='floor' || state?.spottr==='queue' && sheet==='review' ? sheet : undefined);
   returnFocus = undefined;
   closingSheet = false;
-  if (state?.spottr==='settings') return settingsView();
+  if (state?.spottr==='settings') {
+    const read=settingsView();
+    if (state.returnTo) restorePrimary(state.returnTo);
+    return read;
+  }
+  if (state?.spottr==='exercises') return library.list(state);
+  if (state?.spottr==='exercise') return library.detail(state);
   if (state?.spottr==='gyms') return gyms.list();
   if (state?.spottr==='gym-editor') return gyms.edit(state);
   if (state?.spottr==='history' || state?.spottr==='receipt') {
     lock(true);
     try {
       if (state.spottr==='history') {
-        ({current:c,history:log,template:future}=await store.read());
+        ({current:c,history:log}=await store.read());
+        if (pendingNavigation) return;
         historyView(state.session,state.quiet);
+        if (state.returnTo) restorePrimary(state.returnTo);
       } else receiptView((await store.readWorkout(state.session)).session);
     } catch {
       if (state.spottr==='history') historyView(state.session,state.quiet,true);
@@ -284,13 +333,14 @@ async function navigate(){
     } finally { lock(false); }
     return;
   }
-  if (state?.spottr==='home' || !state?.session) return advance('home',state?.fromGyms ?? state?.fromSettings ?? state?.fromHistory);
+  if (state?.spottr==='home' || !state?.session) return advance('home',state?.fromGyms ?? state?.returnTo);
   lock(true);
   try {
     await draftWrites;
-    ({current:c,history:log,template:future}=await store.read());
+    ({current:c,history:log}=await store.read());
     if (c?.id!==state.session) {
       history.replaceState({spottr:'home'},'');
+      await refreshHome();
       return home();
     }
     if (uncertainFinish && c?.id===uncertainFinish.id && c.phase==='finish') return reconcileFinish(uncertainFinish);
@@ -338,9 +388,10 @@ async function updateQueue(action,detail,control){
     const changed = await store.change(c,action,detail);
     if (changed.stale) {
       const previousId = c.id;
-      ({current:c,history:log,template:future}=await store.read());
+      ({current:c,history:log}=await store.read());
       if (c?.id!==previousId) {
         history.replaceState({spottr:'home'},'');
+        await refreshHome();
         home();
       } else if (origin==='queue' && canQueue()) {
         renderSheet('queue');
@@ -429,18 +480,8 @@ async function continueSaved() {
 }
 
 async function advance(action,restore) {
-  if (action==='settings') {
-    history.replaceState({spottr:'home',fromSettings:{id:'settings',y:scrollY}},'');
-    history.pushState({spottr:'settings',fromHome:true},'');
-    return navigate();
-  }
-  if (action==='history') {
-    const state = history.state;
-    if (state?.spottr==='home') history.replaceState({...state,fromHistory:{y:scrollY}},'');
-    history.pushState({spottr:'history',session:state?.spottr==='receipt'?state.session:undefined,fromHome:state?.spottr==='home'},'');
-    return navigate();
-  }
-  if (action==='home' && history.state?.fromHome && !restore) return history.back();
+  if (action==='settings' || action==='history') return openPrimary(action,action);
+  if (action==='home' && (history.state?.fromHome || history.state?.fromPrimary) && !restore && history.state?.spottr!=='home') return history.back();
   lock(true);
   try {
     let readFailed=false;
@@ -448,17 +489,17 @@ async function advance(action,restore) {
     await copyWrite;
     if (action === 'home' || action === 'open') {
       if (action === 'home' && c?.phase === 'confirm' && $('#commit')) await store.change(c,'draft',c.draft);
-      ({current:c,history:log,template:future} = await store.read());
       if (action === 'home') {
+        await refreshHome();
+        if (pendingNavigation) return;
         history.replaceState({spottr:'home'},'');home();
-        if (restore) {
-          lock(false);
-          $('#'+(restore.id ?? 'history')).focus({preventScroll:true});scrollTo(0,restore.y);
-        }
+        if (restore) restorePrimary(restore);
         return;
       }
+      ({current:c,history:log} = await store.read());
       if (c) readFailed=await preferenceUnavailable();
       else c = await store.start();
+      if (pendingNavigation) return;
       history.pushState({spottr:'floor',session:c.id},'');
     } else {
       const changed = await store.change(c,action,c.draft);
@@ -467,8 +508,9 @@ async function advance(action,restore) {
     }
     floor();
     if (readFailed) alertUser(missingPreference);
-  } catch {
-    alertUser('Could not save progress on this device. Try again.');
+  } catch (error) {
+    if (action==='open' && repairNeeded(error)) {future=undefined;previewError=error;home();revealRecovery($('#notice'));}
+    else alertUser('Could not save progress on this device. Try again.');
   } finally { lock(false); }
 }
 
@@ -605,9 +647,9 @@ async function reconcileFinish(expected) {
     return finishRecovery('Workout not finished. Your set choices are safe.',true);
   }
   try {
-    ({current:c,history:log,template:future}=await store.read());
+    ({current:c,history:log}=await store.read());
     if (c?.id===expected.id) floor();
-    else {history.replaceState({spottr:'home'},'');home();}
+    else {history.replaceState({spottr:'home'},'');await refreshHome();home();}
     alertUser('Workout changed in another view. Review the latest progress.');
     revealRecovery($('#notice'));
   } catch {
@@ -654,7 +696,7 @@ async function commit(action){
     $('#status').textContent=saved.fresh ? `Set saved. ${actual(r)}.${celebrate&&title(r)?' '+title(r):''} Rest started.` : '';
   }
 }
-document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!e.target.closest('.gym-screen')&&!busy)edit()});
+document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!e.target.closest('.gym-screen, .exercise-screen')&&!busy)edit()});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||busy||closingSheet||b.disabled||b.getAttribute('aria-disabled')==='true')return;
   if (b.dataset.move) return updateQueue('move',{id:b.dataset.occurrence,direction:Number(b.dataset.move)},b);
@@ -669,6 +711,7 @@ document.addEventListener('click',e=>{
     case 'finish-read':
       lock(true);return reconcileFinish(uncertainFinish).finally(()=>lock(false));
     case 'retry-boot':return boot();
+    case 'retry-preview':return navigate();
     case 'queue':case 'skip':case 'review':case 'adjust':return openSheet(b.id);
     case 'continue-review':return closeSheet('heading');
     case 'apply':return applyTarget();
@@ -690,18 +733,18 @@ async function boot() {
   lock(true);
   try {
     // A cache-bypassing refresh can run new code before the old worker loses
-    // its clients. Do not open v2 until scoped v8 retirement has happened.
-    const oldShell = `spottr-s01-shell:${new URL('.', import.meta.url).pathname}:8`;
-    if (!store && 'caches' in window && await caches.has(oldShell)) throw new DatabaseUpgradeBlocked();
+    // its clients. Do not open v3 until scoped older shells are retired.
+    const prefix = `spottr-s01-shell:${new URL('.', import.meta.url).pathname}:`;
+    if (!store && 'caches' in window && (await caches.keys()).some(key => key===prefix+'8' || key===prefix+'9')) throw new DatabaseUpgradeBlocked();
     store ??= await openWorkoutStore();
-    ({current:c,history:log,template:future}=await store.read());
-    const readFailed = await preferenceUnavailable();
-    if (gymRoutes.includes(history.state?.spottr)) {
+    if (retainedRoute(history.state)) {
       lock(false);
       return navigate();
     }
+    await refreshHome();
+    const readFailed = await preferenceUnavailable();
     home();
-    if (readFailed) alertUser(missingPreference+' Open Settings to retry.');
+    if (readFailed && !previewError) alertUser(missingPreference+' Open Settings to retry.');
   } catch (error) {
     frame(`<h1>Spottr</h1>${issue}${button('retry-boot','Try again')}`,false,'home');
     alertUser(error instanceof DatabaseUpgradeBlocked
