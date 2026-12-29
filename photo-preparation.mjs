@@ -72,9 +72,9 @@ function inspectPng(bytes) {
 // unsupported coding processes so a later marker cannot override the size gate.
 function inspectJpeg(bytes, output = false) {
   requireFormat(bytes[0] === 255 && bytes[1] === 216);
-  const parts = [bytes.subarray(0,2)];
+  const parts = output ? [bytes.subarray(0,2)] : undefined;
   const lengthAt = p => bytes[p] * 256 + bytes[p+1];
-  let width, height, scanned = false, count = 0;
+  let width, height, scans = 0, count = 0;
   for (let p = 2; p < bytes.length;) {
     if (++count > 4096) fail('source-limit');
     const start = p;
@@ -82,8 +82,8 @@ function inspectJpeg(bytes, output = false) {
     while (bytes[p] === 255) p++;
     const marker = bytes[p++];
     if (marker === 0xd9) {
-      requireFormat(scanned && p === bytes.length);
-      parts.push(bytes.subarray(start,p));
+      requireFormat(scans > 0 && p === bytes.length);
+      parts?.push(bytes.subarray(start,p));
       return {width,height,mime:'image/jpeg',parts};
     }
     const length = lengthAt(p), end = p + length;
@@ -98,7 +98,7 @@ function inspectJpeg(bytes, output = false) {
     p = end;
     if (marker === 0xda) {
       requireFormat(width);
-      scanned = true;
+      if (++scans > 32) fail('source-limit');
       while (p < bytes.length) {
         if (bytes[p++] !== 255) continue;
         const boundary = p - 1;
@@ -109,7 +109,7 @@ function inspectJpeg(bytes, output = false) {
         break;
       }
     }
-    if (!output || !metadata) parts.push(bytes.subarray(start,p));
+    if (!metadata) parts?.push(bytes.subarray(start,p));
   }
   fail('malformed');
 }
@@ -128,17 +128,31 @@ async function decode(blob, code) {
   catch { fail(code); }
 }
 
+async function readSource(source) {
+  try { return new Uint8Array(await source.arrayBuffer()); }
+  catch { fail('malformed'); }
+}
+
+async function decodeSource(source, check) {
+  const bytes = await readSource(source);
+  check();
+  const {mime,parts,width,height} = inspectSource(bytes);
+  check();
+  const blob = parts ? new Blob(parts,{type:mime}) : source.slice(0,source.size,mime);
+  return {bitmap:await decode(blob,'malformed'), mime,width,height};
+}
+
 async function run(source, check) {
   let canvas, bitmap;
   try {
-    const bytes = new Uint8Array(await source.arrayBuffer());
-    check();
-    const {mime,parts,width:rawWidth,height:rawHeight} = inspectSource(bytes);
-    check();
-    bitmap = await decode(new Blob(parts,{type:mime}),'malformed');
+    const decoded = await decodeSource(source,check);
+    bitmap = decoded.bitmap;
     check();
     const {width:sw,height:sh} = bitmap;
-    if (!((sw === rawWidth && sh === rawHeight) || (mime === 'image/jpeg' && sw === rawHeight && sh === rawWidth))) fail('malformed');
+    const {mime,width:rawWidth,height:rawHeight} = decoded;
+    const same = sw === rawWidth && sh === rawHeight;
+    const swapped = mime === 'image/jpeg' && sw === rawHeight && sh === rawWidth;
+    if (!same && !swapped) fail('malformed');
     canvas = document.createElement('canvas');
     const scale = Math.min(1,PHOTO_LIMITS.outputEdge / Math.max(sw,sh));
     const width = canvas.width = Math.max(1,Math.round(sw * scale));
@@ -149,16 +163,17 @@ async function run(source, check) {
     ctx.fillRect(0,0,width,height);
     ctx.drawImage(bitmap,0,0,width,height);
     bitmap.close(); bitmap = undefined;
-    let exceeded = false;
     for (const quality of [0.82,0.65,0.45]) {
       check();
       const encoded = await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
       check();
       if (!encoded || encoded.type !== 'image/jpeg' || !encoded.size) fail('codec-unavailable');
-      if (encoded.size > PHOTO_LIMITS.outputBytes) { exceeded = true; continue; }
+      if (encoded.size > PHOTO_LIMITS.outputBytes) continue;
       const data = new Uint8Array(await encoded.arrayBuffer());
       check();
-      const verified = inspectJpeg(data,true);
+      let verified;
+      try { verified = inspectJpeg(data,true); }
+      catch { fail('codec-unavailable'); }
       if (verified.width !== width || verified.height !== height) fail('codec-unavailable');
       const blob = new Blob(verified.parts,{type:verified.mime});
       bitmap = await decode(blob,'codec-unavailable');
@@ -185,7 +200,6 @@ export async function prepareSetupPhoto(source,{signal} = {}) {
   if (inFlight) fail('busy');
   inFlight = true;
   let stopped;
-  let stage = 'source';
   const deadline = performance.now() + PHOTO_LIMITS.timeMs;
   let rejectStop;
   const stop = new Promise((_,reject)=>{rejectStop = reject;});
