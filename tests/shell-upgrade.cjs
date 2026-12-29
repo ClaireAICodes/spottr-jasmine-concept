@@ -5,7 +5,9 @@ const {mkdir} = require('node:fs/promises');
 const {extname, join, resolve} = require('node:path');
 const {createServer} = require('node:http');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const base = '3c827f4447a99a00b2ce49193192146ae52d00d3';
+const exerciseUpgrade = process.env.SPOTTR_EXERCISE_UPGRADE === '1';
+const base = exerciseUpgrade ? '253cb159f44203ad86542e3703bd964663459fa6' : '3c827f4447a99a00b2ce49193192146ae52d00d3';
+const [oldShell,newShell,oldDb,newDb] = exerciseUpgrade ? [9,12,2,3] : [8,9,1,2];
 const git = (...args) => execFileSync('git',args,{cwd:resolve(__dirname,'..')});
 const candidate = git('rev-parse',`${process.env.SPOTTR_CANDIDATE || 'HEAD'}^{commit}`).toString().trim();
 const scope = '/spottr-jasmine-concept/';
@@ -42,24 +44,69 @@ const logSet = async (page,kg,reps) => {
   await click(page,'commit');
   await page.locator('#stop').waitFor();
 };
-const snapshot = page => page.evaluate(name => new Promise((ok,no) => {
+const snapshot = page => page.evaluate(({name,exerciseUpgrade}) => new Promise((ok,no) => {
   const req = indexedDB.open(name);
   req.onerror = () => no(req.error);
   req.onsuccess = () => {
     const db = req.result;
-    const tx = db.transaction(['meta','sessions','sets']);
+    const names = exerciseUpgrade ? [...db.objectStoreNames].filter(key => !['exercises','exerciseIntents'].includes(key)) : ['meta','sessions','sets'];
+    const tx = db.transaction(names);
     const rows = [...tx.objectStoreNames].map(key => {
       const store = tx.objectStore(key);
       return [store.getAllKeys(),store.getAll()];
     });
-    tx.oncomplete = () => { db.close(); ok({version:db.version,rows:rows.map(pair => pair.map(r => r.result))}); };
+    tx.oncomplete = () => { db.close(); ok({version:db.version,names,rows:rows.map(pair => pair.map(r => r.result))}); };
     tx.onabort = () => { db.close(); no(tx.error); };
   };
-}),dbName);
+}),{name:dbName,exerciseUpgrade});
 const control = page => page.waitForFunction(() => !!navigator.serviceWorker.controller);
 const keys = page => page.evaluate(async () => (await caches.keys()).sort());
 const evidence = process.env.SPOTTR_EVIDENCE;
 const shot = (page,name) => evidence && page.screenshot({path:join(evidence,name)});
+const holdLegacy = observer => observer.evaluate(({name,version}) => new Promise((ok,no) => {
+  const req = indexedDB.open(name,version);
+  req.onsuccess = () => { window.heldDb = req.result; ok(); };
+  req.onerror = () => no(req.error);
+}),{name:dbName,version:oldDb});
+
+async function exerciseOfflineLibrary(page,newPage,url,before) {
+  const button = (p,name) => p.getByRole('button',{name,exact:true});
+  const heading = (p,name) => p.getByRole('heading',{name,exact:true});
+  const exercises = p => p.evaluate(async () => (await (await import('./save.mjs')).openWorkoutStore()).readExercises());
+  await button(page,'Exercises').click();
+  await heading(page,'No exercises yet').waitFor();
+  assert.deepEqual(await exercises(page),[]);
+  await shot(page,'s03b-offline-empty.png');
+  await button(page,'＋ New exercise').click();
+  await page.getByLabel('Exercise name').fill('Synthetic press');
+  await page.getByLabel('Category').fill('Synthetic category');
+  await page.getByLabel('Notes & setup').fill('Seat 4\nNeutral grip');
+  await button(page,'Save exercise').click();
+  await heading(page,'Synthetic press').waitFor();
+  const [original] = await exercises(page);
+  await button(page,'Duplicate').click();
+  await heading(page,'Duplicate exercise').waitFor();
+  assert.equal(await page.getByLabel('Notes & setup').inputValue(),'Seat 4\nNeutral grip');
+  assert.equal(await page.getByLabel('Category').inputValue(),'Synthetic category');
+  await button(page,'Save copy').click();
+  await heading(page,'Synthetic press (copy)').waitFor();
+  const saved = await exercises(page);
+  assert.deepEqual(saved.map(row=>row.bib),[1,2]);
+  assert.deepEqual(saved[0],original);
+  assert.notEqual(saved[1].id,original.id);
+  assert.equal(saved[1].category,original.category);
+  assert.equal(saved[1].setup,original.setup);
+  await shot(page,'s03b-offline-copy.png');
+  await page.close();
+  const reopened = await newPage();
+  assert.equal((await reopened.goto(url)).fromServiceWorker(),true);
+  await button(reopened,'Exercises').click();
+  await reopened.getByRole('button',{name:/#02 Synthetic press \(copy\)/}).waitFor();
+  assert.deepEqual(await exercises(reopened),saved);
+  assert.deepEqual(await snapshot(reopened),{...before,version:newDb});
+  console.log('PASS: empty offline library, create and explicit copy, stable records and unchanged legacy data after a second cold tab reopen.');
+  return reopened;
+}
 
 (async () => {
   let browser;
@@ -90,21 +137,30 @@ const shot = (page,name) => evidence && page.screenshot({path:join(evidence,name
     await click(a,'pr-celebrations');
     await a.locator('#pr-celebrations[aria-checked=false]').waitFor();
     await click(a,'home');
+    if (exerciseUpgrade) {
+      await click(a,'my-gyms');
+      await click(a,'gym-add');
+      await a.locator('#gym-name').fill('Synthetic legacy gym');
+      await a.locator('#gym-address').fill('18 Test Lane');
+      await click(a,'gym-save');
+      await a.locator('.gym-pick').click();
+      await a.locator('.gym-pick[aria-pressed=true]').waitFor();
+      await click(a,'home');
+    }
     await logSet(a,'80','8');
     await stopAndFinish(a);
     await click(a,'home');
     await logSet(a,'85','8');
     const before = await snapshot(a);
-    assert.equal(before.version,1);
-    assert.deepEqual(await keys(observer),[prefix+'8',unrelated]);
+    assert.equal(before.version,oldDb);
+    assert.deepEqual(await keys(observer),[prefix+oldShell,unrelated]);
     const b = await newPage();
     assert.equal((await b.goto(url)).fromServiceWorker(),true);
     await b.locator('#open').waitFor();
     served = newTree;
     await a.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
     await a.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration()).waiting);
-    assert.deepEqual(await keys(observer),[prefix+'8',prefix+'9',unrelated]);
-
+    assert.deepEqual(await keys(observer),[prefix+oldShell,prefix+newShell,unrelated].sort());
     // Model a network/cache-bypassing refresh without touching the other tabs.
     const bypass = await newPage();
     await bypass.goto(url);
@@ -125,26 +181,25 @@ const shot = (page,name) => evidence && page.screenshot({path:join(evidence,name
     await ctx.setOffline(true);
     served = null; // No network fallback, including from the worker process.
     assert.equal((await b.reload()).fromServiceWorker(),true);
-    assert.equal(await b.locator('#my-gyms').count(),0);
+    if (exerciseUpgrade) {
+      await b.locator('#my-gyms').filter({hasText:'Synthetic legacy gym'}).waitFor();
+      assert.equal(await b.getByRole('button',{name:'Exercises',exact:true}).count(),0);
+    } else assert.equal(await b.locator('#my-gyms').count(),0);
     await click(b,'open');
     await b.locator('#stop').waitFor();
     await a.close();
     assert.equal(await b.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting),true);
     assert.deepEqual(await snapshot(b),before);
     // An independent legacy DB connection tests a real IDB blocked event even
-    // after the last v8 controlled tab has left.
-    await observer.evaluate(name => new Promise((ok,no) => {
-      const req = indexedDB.open(name,1);
-      req.onsuccess = () => { window.heldDb = req.result; ok(); };
-      req.onerror = () => no(req.error);
-    }),dbName);
+    // after the last old controlled tab has left.
+    await holdLegacy(observer);
     await b.close();
-    await observer.waitForFunction(async key => !(await caches.has(key)),prefix+'8');
+    await observer.waitForFunction(async key => !(await caches.has(key)),prefix+oldShell);
     const next = await newPage();
     assert.equal((await next.goto(url)).fromServiceWorker(),true);
     await next.getByRole('alert').filter({hasText:'Close other Spottr tabs'}).waitFor();
     await next.locator('#notice:focus').waitFor();
-    await shot(next,'s03a-upgrade-blocked.png');
+    await shot(next,exerciseUpgrade ? 's03b-upgrade-blocked.png' : 's03a-upgrade-blocked.png');
     assert.equal(await next.evaluate(() => navigator.onLine),false);
     await assert.rejects(next.evaluate(() => fetch('online.txt')));
     await observer.evaluate(() => window.heldDb.close());
@@ -152,12 +207,12 @@ const shot = (page,name) => evidence && page.screenshot({path:join(evidence,name
     await next.locator('#retry-boot:focus').waitFor();
     await next.keyboard.press('Enter');
     await next.locator('#my-gyms').waitFor();
-    assert.deepEqual(await snapshot(next),{...before,version:2});
+    assert.deepEqual(await snapshot(next),{...before,version:newDb});
     assert.equal((await next.reload()).fromServiceWorker(),true);
     await next.locator('#my-gyms').waitFor();
     assert.equal(await observer.evaluate(async key => (await (await caches.open(key)).match('/sentinel')).text(),unrelated),'retained');
-    assert.deepEqual(await keys(observer),[prefix+'9',unrelated]);
-    console.log('PASS: v8 last-client wait and offline reload; bypass fence; real IDB blocked recovery; exact prior data preserved; unrelated cache retained.');
+    assert.deepEqual(await keys(observer),[prefix+newShell,unrelated]);
+    console.log(`PASS: v${oldShell} last-client wait and offline reload; bypass fence; real IDB blocked recovery; exact prior data preserved; unrelated cache retained.`);
 
     await click(next,'settings');
     await next.locator('#pr-celebrations[aria-checked=false]').waitFor();
@@ -166,6 +221,26 @@ const shot = (page,name) => evidence && page.screenshot({path:join(evidence,name
     await next.locator('.closeout-entry summary').click();
     assert.deepEqual(await next.locator('.logged-actual').allInnerTexts(),['80 kg × 8 reps']);
     await click(next,'home');
+    if (exerciseUpgrade) {
+      await next.locator('#my-gyms').filter({hasText:'Synthetic legacy gym'}).waitFor();
+      await next.close();
+      const cold = await newPage();
+      assert.equal((await cold.goto(url)).fromServiceWorker(),true);
+      await cold.locator('#my-gyms').filter({hasText:'Synthetic legacy gym'}).waitFor();
+      await shot(cold,'s03b-offline-reopened.png');
+      const reopened = await exerciseOfflineLibrary(cold,newPage,url,before);
+      await click(reopened,'rail-home');
+      await click(reopened,'open');
+      await reopened.locator('#stop').waitFor();
+      await stopAndFinish(reopened);
+      await click(reopened,'history');
+      await reopened.locator('.closeout-entry[open] .logged-actual').filter({hasText:'85 kg × 8 reps'}).waitFor();
+      assert.equal(await reopened.locator('.closeout-entry').count(),2);
+      await shot(reopened,'s03b-offline-history.png');
+      assert.deepEqual(errors,[]);
+      console.log('PASS: prior gym, History and preference; preserved Rest finishes offline.');
+      return;
+    }
     await click(next,'my-gyms');
     await next.getByText('No gyms saved yet',{exact:false}).waitFor();
     await click(next,'gym-add');
