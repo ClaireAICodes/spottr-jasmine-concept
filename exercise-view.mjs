@@ -2,6 +2,7 @@ import {escape} from './queue.mjs';
 import {exerciseSearchKey, searchExercises} from './exercise.mjs';
 import {exerciseEditor} from './exercise-editor.mjs';
 import {icon} from './primary-rail.mjs';
+import {mountSetupFrames} from './exercise-setup-frames.mjs';
 
 const brand='<b class="brand">spottr<span>.</span></b>';
 const mast=`<div class="exercise-mast"><h1>Exercises</h1><p>All gyms · On this device</p><img src="spot.svg" alt=""></div>`;
@@ -14,12 +15,12 @@ const focus = el => {
   el?.scrollIntoView({block:'nearest',behavior:'instant'});
 };
 
-export function exerciseViews({getStore,frame,navigate,reveal}) {
+export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
   function show(header, body, primary) {
     frame(`<header>${header}</header>${body}`,false,'exercise-screen',undefined,'exercise-screen',primary);
     return document.getElementById('exercise-screen');
   }
-  let flash, editorParent;
+  let flash, editorParent, disposeFrames;
   function recoverRoute(route) {
     // Re-anchor at the current history position when native restoration fails.
     // Recreate the invoker so Cancel/Discard and save still have a real parent.
@@ -167,7 +168,10 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     if (!row) return detailFrame(state,'<h1>Exercise unavailable</h1>');
     const message=flash?.id===row.id?flash.text:'';
     flash=undefined;
-    const detailPanel=detailFrame(state,`${message?`<p class="exercise-success" role="status">${message}</p>`:''}<div class="exercise-split"><div class="exercise-patch">${bib(row)}<h1 dir="auto" tabindex="-1">${escape(row.name)}</h1><p>${meta(row)}</p></div><div><h2>Notes &amp; setup</h2><p dir="auto" class="exercise-notes">${escape(row.setup || 'No notes yet.')}</p><button class="exercise-key" id="exercise-edit">Edit exercise</button><button class="link exercise-duplicate" id="exercise-copy">Duplicate</button></div></div>`);
+    const detailPanel=detailFrame(state,`${message?`<p class="exercise-success" role="status">${message}</p>`:''}<div class="exercise-split"><div class="exercise-patch">${bib(row)}<h1 dir="auto" tabindex="-1">${escape(row.name)}</h1><p>${meta(row)}</p></div><div><h2>Notes &amp; setup</h2><p dir="auto" class="exercise-notes">${escape(row.setup || 'No notes yet.')}</p><div class="exercise-setup-frames" role="region" aria-labelledby="exercise-setup-title"></div><button class="exercise-key" id="exercise-edit">Edit exercise</button><button class="link exercise-duplicate" id="exercise-copy">Duplicate</button></div></div>`);
+    disposeFrames=mountSetupFrames(detailPanel.querySelector('.exercise-setup-frames'),row.media ?? [],{
+      viewer:mediaViewer,readAsset:key=>getStore().readMediaAsset(key)
+    });
     const edit=detailPanel.querySelector('#exercise-edit');
     const copy=detailPanel.querySelector('#exercise-copy');
     edit.onclick=()=>openEditor('exercise-edit',edit,{exerciseId:row.id});
@@ -178,5 +182,5 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
       focus(target);
     } else if (state.originalSteps) focus(detailPanel.querySelector('h1'));
   }
-  return {list,detail,editor};
+  return {list,detail,editor,disposeFrames() {disposeFrames?.();disposeFrames=undefined;}};
 }

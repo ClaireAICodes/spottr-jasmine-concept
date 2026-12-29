@@ -68,7 +68,7 @@ async function exerciseMediaEditor({browser,url,abortNext,denyOrigin}) {
     await writer.goto(url);
     await writer.waitForFunction(()=>!!navigator.serviceWorker.controller);
     await page.bringToFront();
-    assert.ok(await page.evaluate(async()=> (await caches.keys()).includes(`spottr-s01-shell:${location.pathname}:16`)));
+    assert.ok(await page.evaluate(async()=> (await caches.keys()).includes(`spottr-s01-shell:${location.pathname}:17`)));
     denyOrigin(true);
     await context.setOffline(true);
     await assert.rejects(page.evaluate(()=>fetch('uncached-media-proof.txt')));

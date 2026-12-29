@@ -9,6 +9,7 @@ import {entry, ledger, metadata, score} from './closeout.mjs';
 import {gymViews, homeGymTag} from './gym-view.mjs';
 
 import {exerciseViews} from './exercise-view.mjs';
+import {localMediaViewer} from './local-media-viewer.mjs';
 import {primaryRail, primaryTabs} from './primary-rail.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -54,7 +55,10 @@ function revealRecovery(alert) {
   alert.focus({preventScroll:true});
   alert.scrollIntoView({block:'center',behavior:'instant'});
 }
+const mediaViewer = localMediaViewer();
 function frame(body,floor=true,id='',subview,viewClass='',primary){
+  mediaViewer.dispose();
+  library.disposeFrames();
   sheet = subview;
   presented = undefined;
   const parent=history.state?.fromPrimary;
@@ -69,7 +73,7 @@ function frame(body,floor=true,id='',subview,viewClass='',primary){
 const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
 const gyms = gymViews({getStore:()=>store, frame, reveal:revealRecovery, navigate});
-const library = exerciseViews({getStore:()=>store,frame,navigate,reveal:revealRecovery});
+const library = exerciseViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,mediaViewer});
 const repairNeeded = error => error instanceof WorkoutExerciseUnavailable || error instanceof WorkoutTemplateUnavailable;
 const repairMessage = 'This workout needs repair before it can start. Its template or a linked exercise is unavailable.';
 async function refreshHome() {
@@ -362,7 +366,7 @@ async function navigate(){
   } catch { alertUser('Could not open progress on this device. Try again.'); }
   finally {lock(false);}
 }
-addEventListener('popstate',()=>{if (!library.editor.interceptBack() && !gyms.interceptBack()) navigate();});
+addEventListener('popstate',()=>{if (!mediaViewer.interceptBack() && !library.editor.interceptBack() && !gyms.interceptBack()) navigate();});
 addEventListener('keydown',event=>{
   if (event.key==='Escape' && sheet && !busy && !closingSheet) {event.preventDefault();closeSheet();}
 });
@@ -750,6 +754,7 @@ async function boot() {
     const prefix = `spottr-s01-shell:${new URL('.', import.meta.url).pathname}:`;
     if (!store && 'caches' in window && (await caches.keys()).some(key => key===prefix+'8' || key===prefix+'9')) throw new DatabaseUpgradeBlocked();
     store ??= await openWorkoutStore();
+    if (mediaViewer.interceptBack()) return;
     if (retainedRoute(history.state)) {
       lock(false);
       return navigate();
