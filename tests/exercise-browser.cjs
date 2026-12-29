@@ -11,7 +11,7 @@ const snapshot = page => page.evaluate(() => new Promise((ok,no) => {
   req.onerror = () => no(req.error);
   req.onsuccess = () => {
     const db = req.result;
-    const names = [...db.objectStoreNames].filter(n => n !== 'exercises' && n !== 'exerciseIntents');
+    const names = [...db.objectStoreNames].filter(n => !['exercises','exerciseIntents','mediaAssets'].includes(n));
     const tx = db.transaction(names);
     const rows = names.map(name => {
       const store = tx.objectStore(name);
@@ -77,7 +77,7 @@ async function exerciseLibrary({browser,url,abortNext}) {
     const b = await ctx.newPage();
     await b.goto(url);
     await open(b);
-    assert.deepEqual(await snapshot(a),{...before,version:3});
+    assert.deepEqual(await snapshot(a),{...before,version:4});
     assert.deepEqual(await call(a,'readExercises'),[]);
     await a.evaluate(() => {
       const original = IDBDatabase.prototype.transaction;
@@ -161,8 +161,8 @@ async function exerciseLibrary({browser,url,abortNext}) {
     assert.deepEqual(await call(b,'read'),oldRead);
     assert.deepEqual(await call(b,'readGyms'),gyms);
     assert.equal(await call(b,'readPrCelebrations'),false);
-    assert.deepEqual(await snapshot(b),{...before,version:3});
-    console.log('S03b: exact S03a v2→v3, blocked/reopen, strict rollback, concurrent writes, Unicode duplicates and snapshot isolation PASS');
+    assert.deepEqual(await snapshot(b),{...before,version:4});
+    console.log('Exercise storage: exact S03a v2→v4, blocked/reopen, strict rollback, concurrent writes, Unicode duplicates and snapshot isolation PASS');
   } finally { await ctx.close(); }
 }
 
