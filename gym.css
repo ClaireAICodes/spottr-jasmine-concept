@@ -27,6 +27,13 @@
 .gym-field input[aria-invalid] {border-color:#962719}
 .gym-screen [role=alert]:empty {display:none}
 #gym-name-error {color:#962719;font-weight:bold;margin-top:-10px}
+.gym-station {position:relative;gap:10px;padding:14px;border:2px solid var(--line);border-radius:16px}
+.gym-station h2,.gym-station p {margin:0}
+.gym-station [hidden] {display:none}
+.gym-station :is([role=status],[role=alert]):empty {display:block;position:absolute}
+.gym-location-error {color:#962719;font-weight:bold}
+.gym-location-actions {display:flex;flex-wrap:wrap;gap:8px}
+.gym-location-actions #gym-locate {padding:8px 12px;border:2px solid var(--ink);border-radius:12px}
 .gym-screen dialog {max-width:min(90vw,380px);border-radius:18px}
 .gym-screen dialog p {margin-block:10px}
 .gym-screen dialog::backdrop {background:#18191d99}

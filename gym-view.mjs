@@ -16,8 +16,90 @@ const committed = result => ['saved','unchanged'].includes(result.status);
 const samePoint = (a,b) => a === b || a && b && a.latitude === b.latitude && a.longitude === b.longitude && a.accuracy === b.accuracy;
 const matches = (row, fields) => row && row.name === fields.name && row.address === fields.address && samePoint(row.point,fields.point);
 
+const captureTimeout = 12000;
+const captureErrors = {
+  1:'Permission denied. Allow location in site settings to retry.',
+  2:'Location unavailable. Check device location services.',
+  3:'No fix in time. Try an open area.'
+};
+const newGymId = () => crypto.randomUUID?.() ??
+  Array.from(crypto.getRandomValues(new Uint8Array(16)),byte => byte.toString(16).padStart(2,'0')).join('');
+
+function deviceLocation(station, initial, {locked, reveal, focus}) {
+  const locate = station.querySelector('#gym-locate');
+  const remove = station.querySelector('#gym-remove');
+  const status = station.querySelector('[role=status]');
+  const failure = station.querySelector('.gym-location-error');
+  const output = station.querySelector('.gym-point');
+  let point = initial, request;
+
+  function render(message = '', error = '') {
+    output.hidden = !point;
+    output.firstElementChild.textContent = point ? (samePoint(point,initial) ? 'Saved coordinates' : 'Coordinates to save') : '';
+    output.lastElementChild.textContent = point ? `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)} · ±${Math.round(point.accuracy)} m` : '';
+    status.textContent = message;
+    failure.textContent = error;
+    locate.textContent = request ? 'Cancel capture' : error ? 'Retry location' : point ? 'Replace location' : 'Use current location';
+    remove.hidden = !point || !!request;
+  }
+  function stop(message = 'Capture cancelled.') {
+    if (!request) return;
+    clearTimeout(request.timer);
+    request = undefined;
+    render(message);
+  }
+  function fail(code, unsupported = false) {
+    const restore = document.activeElement === locate;
+    const message = unsupported ? 'Location isn’t supported here. Enter the address manually.' :
+      `${captureErrors[code] ?? captureErrors[2]}${point ? ' Previous coordinates kept.' : ' You can still save manually.'}`;
+    render('',message);
+    // When the user has already moved on, announce without interrupting them.
+    if (restore) reveal(failure);
+  }
+  locate.onclick = () => {
+    if (locked()) return;
+    if (request) return stop();
+    const geolocation = globalThis.isSecureContext && navigator.geolocation;
+    if (typeof geolocation?.getCurrentPosition !== 'function') return fail(undefined,true);
+    // Identity is scoped to this editor form and issued anew for every request.
+    const token = request = {};
+    const accept = () => {
+      if (request !== token || !station.isConnected || locked()) return false;
+      clearTimeout(token.timer);
+      request = undefined;
+      return true;
+    };
+    const reject = ({code}) => {if (accept()) fail(code);};
+    render(`Finding your location… Saving now stops capture.${point ? ' Existing coordinates will be kept.' : ''}`);
+    // The platform timeout may exclude time spent waiting on permission.
+    token.timer = setTimeout(() => reject({code:3}),captureTimeout);
+    try {
+      geolocation.getCurrentPosition(position => {
+        if (!accept()) return;
+        try {point = validateGymDraft({name:'Gym',point:position.coords ?? {}}).point;}
+        catch {return fail(2);}
+        render('Check the coordinates before saving.');
+      },reject,{maximumAge:0,timeout:captureTimeout});
+    } catch {reject({code:2});}
+  };
+  remove.onclick = () => {
+    if (locked() || request) return;
+    point = null;
+    render('No coordinates to save.');
+    focus(locate);
+  };
+  const updateOffline = () => {
+    station.querySelector('#gym-location-offline').hidden = navigator.onLine;
+  };
+  updateOffline();
+  render();
+  return {stop,updateOffline,get point() {return point;}};
+}
+
 export function gymViews({getStore, frame, reveal, navigate}) {
   let editor, returning;
+  addEventListener('pagehide',() => editor?.location?.stop());
+  for (const event of ['online','offline']) addEventListener(event,() => editor?.location?.updateOffline());
   const $ = id => document.getElementById(id);
   const show = (body, kind) => {
     $('status').textContent = '';
@@ -63,6 +145,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     focus($(invoker) || $('gym-add'));
   }
   function list() {
+    editor?.location?.stop();
     editor = undefined;
     const panel = show(`<div class="gym-lead"><h1>My gyms</h1><img src="spot.svg" alt=""></div>
       <div class="gym-grid"><div class="gym-stack"><button id="gym-add" class="btn">Add gym</button>
@@ -157,6 +240,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     load(false);
   }
   function edit(route) {
+    editor?.location?.stop();
     returning = {invoker:route.invoker,y:route.y};
     const panel = show(`<h1>${route.id ? 'Edit gym' : 'Add gym'}</h1><div class="gym-editor-body">${route.id?'Loading gym…':''}</div>`, 'editor');
     const area = panel.querySelector('.gym-editor-body');
@@ -165,6 +249,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     $('home').onclick = event => {event.stopPropagation();leave();};
     function leave(saved = false) {
       if (state.working || state.leaving) return;
+      state.location?.stop();
       if (!saved && state.dirty?.()) return discard();
       state.leaving = true;
       history.back();
@@ -177,21 +262,33 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     }
     state.discard = discard;
     function form(base) {
-      const id = base?.id ?? crypto.randomUUID();
+      state.location?.stop();
+      const id = base?.id ?? newGymId();
       const initial = base ?? {name:'',address:'',point:null};
       area.innerHTML = `<form novalidate><div class="gym-stack">
         <label class="gym-field">Name <small>(required)</small><input id="gym-name" required aria-describedby="gym-name-error"></label><p id="gym-name-error" role="alert"></p>
         <label class="gym-field">Address <small>(optional)</small><input id="gym-address"></label><p>Enter an address manually. No lookup.</p></div>
-        <div class="gym-stack"><div class="gym-save-error" role="alert"></div><button class="btn" id="gym-save">Save gym</button>
+        <div class="gym-stack"><section class="gym-station gym-stack" aria-labelledby="gym-location-title">
+          <h2 id="gym-location-title">Device location · optional</h2>
+          <p>At the gym? Capture your coordinates once. They stay on this device and won’t fill in the address.</p>
+          <p id="gym-location-offline" hidden>Offline. Location may still work. You can save without it.</p>
+          <p class="gym-point" hidden><strong></strong><br><span></span></p>
+          <p role="status" aria-atomic="true"></p><p class="gym-location-error" role="alert"></p>
+          <div class="gym-location-actions"><button type="button" id="gym-locate">Use current location</button>
+          <button type="button" class="link" id="gym-remove" hidden>Remove location</button></div></section>
+        <div class="gym-save-error" role="alert"></div><button class="btn" id="gym-save">Save gym</button>
         <button class="link" type="button" id="gym-reload" hidden>Reload saved version</button><button type="button" class="link" id="gym-cancel">Cancel</button></div></form>
         <dialog id="gym-discard" aria-labelledby="gym-discard-title"><h2 id="gym-discard-title">Discard changes?</h2>
         <p>Your unsaved changes will be lost.</p><button id="gym-keep" class="btn" autofocus>Keep editing</button><button id="gym-drop" class="link">Discard changes</button></dialog>`;
       const name = $('gym-name'), address = $('gym-address'), save = $('gym-save'), reload = $('gym-reload');
       const notice = panel.querySelector('.gym-save-error');
       const panelForSave = notice.parentElement;
+      const location = state.location = deviceLocation(panel.querySelector('.gym-station'),initial.point,{
+        locked:() => state.working || state.leaving, reveal, focus
+      });
       name.value = initial.name;
       address.value = initial.address;
-      state.dirty = () => name.value !== initial.name || address.value !== initial.address;
+      state.dirty = () => name.value !== initial.name || address.value !== initial.address || !samePoint(location.point,initial.point);
       $('gym-cancel').onclick = () => leave();
       const dialog = $('gym-discard');
       $('gym-keep').onclick = () => dialog.close();
@@ -210,6 +307,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
       }
       reload.onclick = async () => {
         if (state.working) return;
+        location.stop();
         state.working = true;
         reload.setAttribute('aria-disabled','true');
         try {
@@ -225,8 +323,9 @@ export function gymViews({getStore, frame, reveal, navigate}) {
       panel.querySelector('form').onsubmit = async event => {
         event.preventDefault();
         if (state.working || save.hidden || state.leaving) return;
+        location.stop('Capture stopped.');
         let fields;
-        try {fields = validateGymDraft({name:name.value,address:address.value,point:initial.point});}
+        try {fields = validateGymDraft({name:name.value,address:address.value,point:location.point});}
         catch {
           name.setAttribute('aria-invalid','true');
           $('gym-name-error').textContent = 'Enter a gym name.';
@@ -278,7 +377,9 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     read();
   }
   function interceptBack() {
-    if (!editor?.panel.isConnected || editor.leaving || history.state?.spottr === 'gym-editor') return false;
+    if (!editor?.panel.isConnected) return false;
+    editor.location?.stop();
+    if (editor.leaving || history.state?.spottr === 'gym-editor') return false;
     if (!editor.working && !editor.dirty?.()) return false;
     // Restore the editor entry without tearing down its live draft or dialog.
     history.pushState(editor.route,'');
