@@ -3,25 +3,42 @@ import {normalizeExerciseDraft,exerciseSearchKey} from './exercise.mjs';
 const keys=['name','category','setup'];
 const same=(a,b)=>keys.every(key=>a[key]===b[key]);
 
-export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal}) {
+export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate}) {
   let active;
+  function finishRestore(draft, restored) {
+    const {done,ask,timer}=draft.restore;
+    clearTimeout(timer);
+    draft.restore=undefined;
+    if (!restored) draft.leaving=true;
+    done();
+    if (restored && !draft.working && ask) draft.confirm?.();
+  }
   function interceptBack() {
     const draft=active;
     if (!draft?.panel.isConnected || draft.leaving) return false;
-    if (draft.restore && history.state?.editorKey===draft.route.editorKey) {
-      const {done,ask}=draft.restore;
-      draft.restore=undefined;
-      if (!draft.working && ask) draft.confirm?.();
-      done();
+    if (history.state?.editorKey===draft.route.editorKey) {
+      if (draft.restore) finishRestore(draft,true);
       return true;
     }
     if (!draft.working && !draft.dirty?.()) return false;
     if (!draft.restore) {
       let done;
       const ready=new Promise(resolve=>{done=resolve;});
-      draft.restore={ready,done,ask:!draft.working};
-      history.forward();
+      // A history-menu jump can land more than one entry behind this editor.
+      // A throttled/no-op traversal may not dispatch popstate at all.
+      const timer=setTimeout(()=>{
+        const connected=draft.panel.isConnected;
+        const restored=connected && history.state?.editorKey===draft.route.editorKey;
+        finishRestore(draft,restored);
+        if (connected && !restored) navigate();
+      },1000);
+      draft.restore={ready,done,ask:!draft.working,timer,steps:0};
     }
+    if (draft.restore.steps++>=8) {
+      finishRestore(draft,false);
+      return false;
+    }
+    history.forward();
     return true;
   }
   async function render(route) {
@@ -33,7 +50,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal}) {
     const panel=show(`<button class="link" id="exercise-editor-back">← Back to ${copying?'Original':existing?'Exercise':'Exercises'}</button>`,
       `<div class="exercise-editor-body"><h1>${heading}</h1><div class="exercise-read-error"><p role="status">Loading exercises…</p></div></div>`);
     const state=active={route,panel};
-    const here=()=>panel.isConnected && history.state?.editorKey===route.editorKey;
+    const here=()=>!state.leaving && panel.isConnected && history.state?.editorKey===route.editorKey;
     function leave(force=false) {
       if (state.working || state.leaving || state.restore) return;
       if (!force && state.dirty?.()) return state.confirm();

@@ -20,7 +20,7 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     return document.getElementById('exercise-screen');
   }
   let flash;
-  const editor=exerciseEditor({getStore,show,focus,bib,reveal,onSaved(route,row) {
+  const editor=exerciseEditor({getStore,show,focus,bib,reveal,navigate,onSaved(route,row) {
     const copying=route.spottr==='exercise-copy';
     flash={id:row.id,text:copying?`Copy saved as #${String(row.bib).padStart(2,'0')}. Original unchanged.`:route.spottr==='exercise-edit'?'Changes saved for future workouts.':'Exercise saved.'};
     if (route.spottr==='exercise-edit') {

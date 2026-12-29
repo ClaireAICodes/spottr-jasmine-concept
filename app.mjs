@@ -110,6 +110,13 @@ function home(){
   if (previewError) alertUser(repairNeeded(previewError)?repairMessage:'Could not load the next workout. Try again.');
   gyms.fillHomeTag();
 }
+function homeReadFailure(){
+  $('#status').textContent='';
+  frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${badge('Fictional demo')}</div>
+    <h1>Home</h1>${issue}<div>${button('retry-home','Retry','link')}</div>`,false,'home',undefined,'','home');
+  alertUser('Couldn’t load Home on this device. Try again.');
+  revealRecovery($('#notice'));
+}
 function input(id,label,mode){return `<div><label for="${id}"><span class="lab">${label}</span><input id="${id}" inputmode="${mode}" autocomplete="off" aria-describedby="notice"></label><div class="steps">${[-1,1].map(n=>`<button class="alt" data-field="${id}" data-step="${n}" aria-label="${n<0?'Decrease':'Increase'} ${id} by ${id==='kg'?'2.5':'1'}">${n<0?'−':'+'}</button>`).join('')}</div></div>`;}
 function fillTargetSlip() {
   const area = $('#target-copy');
@@ -491,7 +498,12 @@ async function advance(action,restore) {
     if (action === 'home' || action === 'open') {
       if (action === 'home' && c?.phase === 'confirm' && $('#commit')) await store.change(c,'draft',c.draft);
       if (action === 'home') {
-        await refreshHome();
+        try {await refreshHome();}
+        catch {
+          if (pendingNavigation) return;
+          if (history.state?.spottr!=='home') history.replaceState({spottr:'home'},'');
+          return homeReadFailure();
+        }
         if (pendingNavigation) return;
         history.replaceState({spottr:'home'},'');home();
         if (restore) restorePrimary(restore);
@@ -712,7 +724,7 @@ document.addEventListener('click',e=>{
     case 'finish-read':
       lock(true);return reconcileFinish(uncertainFinish).finally(()=>lock(false));
     case 'retry-boot':return boot();
-    case 'retry-preview':return navigate();
+    case 'retry-home':case 'retry-preview':return navigate();
     case 'queue':case 'skip':case 'review':case 'adjust':return openSheet(b.id);
     case 'continue-review':return closeSheet('heading');
     case 'apply':return applyTarget();

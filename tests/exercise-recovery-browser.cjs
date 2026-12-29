@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 
 async function exerciseRecovery({browser,url,abortNext,blockWrites}, scenario) {
+  assert.ok(['home','dirty','save','save-no-forward'].includes(scenario),`Unknown recovery scenario: ${scenario}`);
   const context=await browser.newContext({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
   try {
     const page=await context.newPage();
@@ -64,17 +65,26 @@ async function exerciseRecovery({browser,url,abortNext,blockWrites}, scenario) {
           });
           await button('Save exercise').click();
           await page.waitForFunction(()=>window.saveQueued);
+          if (scenario==='save-no-forward') {
+            // Model a browser that drops the recovery request without a popstate.
+            await page.evaluate(()=>{history.forward=()=>{};});
+          }
           await page.evaluate(()=>history.go(-2));
           await page.waitForFunction(()=>window.saveCommitted);
-          await heading('Traversal press').waitFor();
-          await button('← Back to Exercises').click();
+          if (scenario==='save-no-forward') {
+            await button('Start workout →').waitFor();
+            assert.equal(await page.evaluate(()=>history.state.spottr),'home');
+            await button('Exercises').click();
+          } else {
+            await heading('Traversal press').waitFor();
+            await button('← Back to Exercises').click();
+            await page.goForward();
+            await heading('Traversal press').waitFor();
+            await page.reload();
+            await heading('Traversal press').waitFor();
+            await button('← Back to Exercises').click();
+          }
           const row=page.getByRole('button',{name:/#01 Traversal press/});
-          await row.waitFor();
-          await page.goForward();
-          await heading('Traversal press').waitFor();
-          await page.reload();
-          await heading('Traversal press').waitFor();
-          await button('← Back to Exercises').click();
           await row.waitFor();
           assert.equal(await page.locator('.exercise-row').count(),1);
         }
