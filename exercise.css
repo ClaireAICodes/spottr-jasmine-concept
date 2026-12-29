@@ -92,3 +92,27 @@ body.with-primary-rail, body:has(> main > .exercise-screen) {
   .exercise-screen button:enabled:hover,.primary-rail button:enabled:hover {transform:none;}
   .exercise-row:hover .exercise-bib {transform:rotate(-4deg);}
 }
+.exercise-screen button.link {min-height:46px;min-width:46px;}
+.exercise-key {
+  width:100%;min-height:58px;margin:16px 0 4px;border:2px solid var(--ink);
+  border-radius:16px;background:var(--blue);color:white;box-shadow:0 4px var(--ink);font-size:18px;
+}
+.exercise-transfer {display:flex;align-items:center;gap:10px;margin:16px 0 22px;font-weight:bold;}
+.exercise-transfer .exercise-bib {background:white;}
+.exercise-form label {display:flex;justify-content:space-between;margin-top:8px;background:none;cursor:text;}
+.exercise-form label:first-child {margin-top:0;}
+.exercise-form label small,.exercise-form #exercise-same {color:var(--grey);font-size:14px;font-weight:normal;}
+.exercise-form :is(input,textarea) {
+  display:block;width:100%;min-height:50px;padding:12px;border:2px solid var(--ink);border-radius:14px;
+  background:white;color:var(--ink);font:16px/1.45 Arial;letter-spacing:normal;text-align:start;
+}
+.exercise-form textarea {resize:vertical;}
+.exercise-form #exercise-invalid,.exercise-recovery [role=alert] {color:#902013;font-weight:bold;}
+.exercise-recovery [role=alert]:not(:empty) {margin-top:14px;padding:14px;border:2px solid;border-radius:14px;background:white;}
+.exercise-recovery {scroll-margin-block:8px;padding-bottom:4px;}
+.exercise-screen :is(.exercise-form input,.exercise-form textarea,button):focus-visible,
+.exercise-recovery [role=alert]:focus {outline:4px solid #a42376;outline-offset:2px;}
+.exercise-screen .exercise-cancel,.exercise-editor-dialog .link {width:100%;margin-top:9px;}
+.exercise-editor-dialog {width:min(390px,90vw);color:var(--ink);border:2px solid;padding:20px;border-radius:21px;box-shadow:0 4px;}
+.exercise-editor-dialog::backdrop {background:#18191d99;}
+.exercise-success {padding:12px;background:#dce6ff;border-left:5px solid var(--blue);margin-bottom:22px;font-weight:bold;}

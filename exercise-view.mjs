@@ -1,5 +1,6 @@
 import {escape} from './queue.mjs';
 import {exerciseSearchKey, searchExercises} from './exercise.mjs';
+import {exerciseEditor} from './exercise-editor.mjs';
 import {icon} from './primary-rail.mjs';
 
 const brand='<b class="brand">spottr<span>.</span></b>';
@@ -17,8 +18,25 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     frame(`<header>${header}</header>${body}`,false,'exercise-screen',undefined,'exercise-screen',primary);
     return document.getElementById('exercise-screen');
   }
+  let flash;
+  const editor=exerciseEditor({getStore,show,navigate,focus,bib,reveal,onSaved(route,row) {
+    flash={id:row.id,text:route.spottr==='exercise-edit'?'Changes saved for future workouts.':'Exercise saved.'};
+    if (route.spottr==='exercise-edit') {
+      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:route.fromList,backSteps:(route.backSteps ?? 1)+1},'');
+      history.back();
+    } else {
+      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:true},'');
+      navigate();
+    }
+  }});
+  function openEditor(exerciseId,button) {
+    const state=history.state;
+    history.replaceState({...state,returnTo:{id:button.id,y:button.closest('main').scrollTop}},'');
+    history.pushState({spottr:exerciseId?'exercise-edit':'exercise-new',editorKey:crypto.randomUUID(),exerciseId,fromList:state.fromList,backSteps:state.backSteps},'');
+    navigate();
+  }
   function backToList(state) {
-    if (state.fromList) history.back();
+    if (state.fromList) history.go(-(state.backSteps ?? 1));
     else {
       history.replaceState({spottr:'exercises'},'');
       navigate();
@@ -53,6 +71,10 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     }
     if (!stillHere()) return;
     results.removeAttribute('aria-busy');
+    const searchArea=panel.querySelector('.exercise-search-area');
+    searchArea.insertAdjacentHTML('afterend','<button class="exercise-key" id="exercise-new">＋ New exercise</button>');
+    const add=panel.querySelector('#exercise-new');
+    add.onclick=()=>openEditor(undefined,add);
     if (!rows.length) {
       results.innerHTML='<div class="exercise-empty"><h2>No exercises yet</h2><p>Your library is shared across all gyms.</p></div>';
       if (state.returnTo?.id) focus(document.getElementById(state.returnTo.id));
@@ -116,7 +138,15 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     }
     if (!panel.isConnected || history.state!==state) return;
     if (!row) return detailFrame(state,'<h1>Exercise unavailable</h1>');
-    detailFrame(state,`<div class="exercise-split"><div class="exercise-patch">${bib(row)}<h1 dir="auto">${escape(row.name)}</h1><p>${meta(row)}</p></div><div><h2>Notes &amp; setup</h2><p dir="auto" class="exercise-notes">${escape(row.setup || 'No notes yet.')}</p></div></div>`);
+    const message=flash?.id===row.id?flash.text:'';
+    flash=undefined;
+    const detailPanel=detailFrame(state,`${message?`<p class="exercise-success" role="status">${message}</p>`:''}<div class="exercise-split"><div class="exercise-patch">${bib(row)}<h1 dir="auto">${escape(row.name)}</h1><p>${meta(row)}</p></div><div><h2>Notes &amp; setup</h2><p dir="auto" class="exercise-notes">${escape(row.setup || 'No notes yet.')}</p><button class="exercise-key" id="exercise-edit">Edit exercise</button></div></div>`);
+    const edit=detailPanel.querySelector('#exercise-edit');
+    edit.onclick=()=>openEditor(row.id,edit);
+    if (state.returnTo?.id===edit.id) {
+      detailPanel.closest('main').scrollTop=state.returnTo.y ?? 0;
+      focus(edit);
+    }
   }
-  return {list,detail};
+  return {list,detail,editor};
 }

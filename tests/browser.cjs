@@ -86,6 +86,7 @@ async function finishLineup(page) {
     if (process.env.SPOTTR_GYM_LOCATION_ONLY === '1') return await exerciseGymLocation({browser,url,abortNext,blockWrites,evidence});
     if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
     if (process.env.SPOTTR_SNAPSHOT_ONLY === '1') return await exerciseSnapshots({browser,url,abortNext,blockWrites});
+    if (process.env.SPOTTR_EXERCISE_EDITOR_ONLY === '1') return await require('./exercise-editor-browser.cjs').exerciseEditor({browser,url,abortNext});
     if (process.env.SPOTTR_EXERCISE_UI_ONLY === '1') return await exerciseLibraryUI({browser,url,blockWrites});
     if (process.env.SPOTTR_EXERCISE_ONLY === '1') return await exerciseLibrary({browser,url,abortNext});
     if (process.env.SPOTTR_GYM_ONLY === '1') return await exerciseGyms({browser,url,abortNext});

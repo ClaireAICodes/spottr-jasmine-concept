@@ -55,7 +55,8 @@ async function exerciseLibraryUI({browser,url,blockWrites}) {
     await $('#rail-exercises').focus();await key('Enter');await focused('h1');
     await page.getByRole('heading',{name:'No exercises yet'}).waitFor();
     assert.equal(await search.count(),0);
-    assert.equal(await page.getByRole('button',{name:/new exercise|duplicate|edit exercise/i}).count(),0);
+    assert.equal(await page.getByRole('button',{name:/new exercise/i}).count(),1);
+    assert.equal(await page.getByRole('button',{name:/duplicate|edit exercise/i}).count(),0);
 
     const press={name:'Ｃhest press <Bench>',category:'Push',setup:'Seat <12>\nKeep wrists straight.'};
     assert.equal((await store('createExercise','demo-chest-press',press)).status,'saved');
@@ -79,6 +80,7 @@ async function exerciseLibraryUI({browser,url,blockWrites}) {
     assert.match(await row('demo-chest-press').textContent(),/#01.*Seat <12>/s);
     assert.match(await row('other').textContent(),/#02.*Second station/s);
     await key('Tab');await focused('#exercise-clear');
+    await key('Tab');await focused('#exercise-new');
     await key('Tab');await focused('[data-exercise-id="demo-chest-press"]');
     await key('Enter');await heading(press.name);await focused('h1');
     assert.equal(await $('.exercise-notes').textContent(),press.setup);
