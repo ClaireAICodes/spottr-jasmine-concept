@@ -4,10 +4,22 @@ import {adjustTarget, decideTemplate, usableTemplate} from './template.mjs';
 const stores = ['meta','sessions','sets'];
 const templateKey = `template:${demo.templateId}`;
 const initialized = `${templateKey}:initialized`;
+const preferenceKey = 'prCelebrations';
 const request = req => new Promise((resolve,reject) => {
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
 });
+
+async function readPrCelebrations(meta) {
+  const value = await request(meta.get(preferenceKey));
+  if (value !== undefined) {
+    if (typeof value !== 'boolean') throw new Error('Invalid stored PR celebration preference');
+    return value;
+  }
+  // A present key with an undefined value is invalid, not the absent default.
+  if (await request(meta.count(preferenceKey))) throw new Error('Invalid stored PR celebration preference');
+  return true;
+}
 
 export async function openWorkoutStore() {
   const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 1);
@@ -27,8 +39,8 @@ export async function openWorkoutStore() {
   });
   db.onversionchange = () => db.close();
 
-  async function run(mode, work) {
-    const tx = db.transaction(stores, mode, mode === 'readwrite' ? {durability:'strict'} : undefined);
+  async function run(mode, work, scope = stores) {
+    const tx = db.transaction(scope, mode, mode === 'readwrite' ? {durability:'strict'} : undefined);
     const done = new Promise((resolve,reject) => {
       tx.oncomplete = resolve;
       tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
@@ -36,7 +48,7 @@ export async function openWorkoutStore() {
     // Attach the abort observer immediately, including while a request is pending.
     done.catch(() => {});
     try {
-      const result = await work(...stores.map(name => tx.objectStore(name)));
+      const result = await work(...scope.map(name => tx.objectStore(name)));
       await done;
       return result;
     } catch (error) {
@@ -63,6 +75,14 @@ export async function openWorkoutStore() {
     return defaultTemplate();
   }
   return {
+    readPrCelebrations: () => run('readonly',readPrCelebrations,['meta']),
+    setPrCelebrations: (expected,next) => run('readwrite', async meta => {
+      if (typeof expected !== 'boolean' || typeof next !== 'boolean') throw new TypeError('Expected boolean preference values');
+      const current = await readPrCelebrations(meta);
+      if (current !== expected) return {stale:true,prCelebrations:current};
+      if (next !== current) await request(meta.put(next,preferenceKey));
+      return {stale:false,prCelebrations:next};
+    },['meta']),
     readSaved: (id,setId) => run('readonly', async (_meta,sessions,sets) => {
       const session = await request(sessions.get(id));
       if (!session || (session.lineup ? session.marks[setId]!=='logged' : savedSetId(session)!==setId)) throw new Error('Missing saved occurrence');
@@ -143,7 +163,8 @@ export async function openWorkoutStore() {
         if (action === 'finish') await request(meta.delete('active'));
       }
       await request(sessions.put(next));
-      return {session:await attach(next,sets), fresh:true};
+      const session = await attach(next,sets);
+      return action === 'commit' ? {session,fresh:true,prCelebrations:await readPrCelebrations(meta)} : {session,fresh:true};
     })
   };
 }

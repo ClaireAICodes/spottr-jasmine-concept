@@ -8,6 +8,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const evidence = process.env.SPOTTR_EVIDENCE || process.env.S01_EVIDENCE;
 const {exerciseQueue} = require('./queue-browser.cjs');
 const {exerciseTemplate} = require('./template-browser.cjs');
+const {exercisePreference} = require('./preference-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
 const mime = {'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
@@ -74,6 +75,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
+    if (process.env.SPOTTR_PREFERENCE_ONLY === '1') return await exercisePreference({browser,url,abortNext});
     if (process.env.SPOTTR_TEMPLATE_ONLY === '1') return await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
     const journeys = [
       ['both-retry',320,640,'82.50','9','Double PR!'],
@@ -314,5 +316,6 @@ async function finishLineup(page) {
     console.log(`${journeys.length + 1 + cases.length} S01 regression journeys passed`);
     await exerciseQueue({browser,url,evidence,abortNext});
     await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
+    await exercisePreference({browser,url,abortNext});
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());
