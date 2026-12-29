@@ -135,6 +135,8 @@ async function simulatedLocation({browser,url,blockWrites,abortNext,evidence}) {
     await locate.click();
     await text('.gym-location-error','Location isn’t supported here. Enter the address manually.');
     assert.equal(await count(),9);
+    const saveBox = await save.boundingBox();
+    assert.ok(saveBox.y >= 0 && saveBox.y+saveBox.height <= 568,JSON.stringify(saveBox));
     if (evidence) await page.screenshot({path:join(evidence,'gym-location-offline-unsupported-short-phone.png')});
     // Retry rechecks availability and remains explicit while offline.
     await page.evaluate(() => Object.defineProperty(navigator,'geolocation',{configurable:true,value:window.geo}));

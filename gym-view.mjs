@@ -274,14 +274,14 @@ export function gymViews({getStore, frame, reveal, navigate}) {
       area.innerHTML = `<form novalidate><div class="gym-stack">
         <label class="gym-field">Name <small>(required)</small><input id="gym-name" required aria-describedby="gym-name-error"></label><p id="gym-name-error" role="alert"></p>
         <label class="gym-field">Address <small>(optional)</small><input id="gym-address"></label><p>Enter an address manually. No lookup.</p></div>
-        <div class="gym-stack"><section class="gym-station gym-stack" aria-labelledby="gym-location-title">
+        <div class="gym-stack"><div class="gym-station gym-stack" role="region" aria-labelledby="gym-location-title">
           <h2 id="gym-location-title">Device location · optional</h2>
           <p>At the gym? Capture your coordinates once. They stay on this device and won’t fill in the address.</p>
           <p id="gym-location-offline" hidden>Offline. Location may still work. You can save without it.</p>
           <p class="gym-point" hidden><strong></strong><br><span></span></p>
           <p role="status" aria-atomic="true"></p><p class="gym-location-error" role="alert"></p>
           <div class="gym-location-actions"><button type="button" id="gym-locate">Use current location</button>
-          <button type="button" class="link" id="gym-remove" hidden>Remove location</button></div></section>
+          <button type="button" class="link" id="gym-remove" hidden>Remove location</button></div></div>
         <div class="gym-stack"><div class="gym-save-error" role="alert"></div><button class="btn" id="gym-save">Save gym</button>
         <button class="link" type="button" id="gym-reload" hidden>Reload saved version</button><button type="button" class="link" id="gym-cancel">Cancel</button></div></div></form>
         <dialog id="gym-discard" aria-labelledby="gym-discard-title"><h2 id="gym-discard-title">Discard changes?</h2>
