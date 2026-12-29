@@ -11,6 +11,7 @@ const {exerciseTemplate} = require('./template-browser.cjs');
 const {exercisePreference} = require('./preference-browser.cjs');
 const {exerciseCloseout} = require('./closeout-browser.cjs');
 const {exerciseSettings} = require('./settings-browser.cjs');
+const {exerciseGymUI} = require('./gym-ui-browser.cjs');
 const {exerciseGyms} = require('./gym-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
@@ -78,6 +79,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
+    if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
     if (process.env.SPOTTR_GYM_ONLY === '1') return await exerciseGyms({browser,url,abortNext});
     if (process.env.SPOTTR_SETTINGS_ONLY === '1') return await exerciseSettings({browser,url,evidence,abortNext,blockWrites});
     if (process.env.SPOTTR_CLOSEOUT_ONLY === '1') return await exerciseCloseout({browser,url,evidence,abortNext});

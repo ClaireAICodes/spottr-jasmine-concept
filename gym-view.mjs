@@ -2,15 +2,15 @@ import {escape} from './queue.mjs';
 import {validateGymDraft} from './save.mjs';
 
 const tag = (label, detail) => `<i class="gym-eye" aria-hidden="true"></i><span><strong class="lab">My gyms</strong><b>${escape(label)}</b><small>${detail}</small></span>`;
-export const homeGymTag = `<button id="my-gyms" class="gym-slip">${tag('No active gym','Workout: Foundry · Fictional demo')}</button>`;
+export const homeGymTag = `<button id="my-gyms" class="gym-slip">${tag('Reading active gym…','Workout: Foundry · Fictional demo')}</button>`;
 
 function labels(profiles, row) {
   const names = profiles.filter(p => p.name === row.name);
   const peers = names.filter(p => p.address === row.address);
   let size = 6;
-  while (peers.some(p => p.id !== row.id && p.id.slice(0,size) === row.id.slice(0,size))) size++;
-  const suffix = peers.length > 1 ? ` · ID ${row.id.slice(0,size)}` : '';
-  return {name:row.name + suffix, active:row.name + (names.length > 1 && row.address ? ` · ${row.address}` : '') + suffix};
+  while (names.some(p => p.id !== row.id && p.id.slice(0,size) === row.id.slice(0,size))) size++;
+  const suffix = ` · ID ${row.id.slice(0,size)}`;
+  return {name:row.name + (peers.length > 1 ? suffix : ''), active:row.name + (names.length > 1 ? suffix : '')};
 }
 const committed = result => ['saved','unchanged'].includes(result.status);
 const samePoint = (a,b) => a === b || a && b && a.latitude === b.latitude && a.longitude === b.longitude && a.accuracy === b.accuracy;
@@ -27,7 +27,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
   const alert = (panel,text) => {
     const notice = panel.querySelector('[role=alert]');
     notice.textContent = text;
-    notice.className = 'problem';
+    notice.classList.add('problem');
     reveal(notice);
   };
   function focus(control) {
@@ -40,10 +40,8 @@ export function gymViews({getStore, frame, reveal, navigate}) {
       const {profiles,selection} = await getStore().readGyms();
       if (!control.isConnected) return;
       const row = profiles.find(p => p.id === selection.id);
-      if (row) {
-        control.classList.add('gym-active');
-        control.innerHTML = tag(labels(profiles,row).active,'Workout: Foundry · Fictional demo');
-      }
+      control.classList.toggle('gym-active',!!row);
+      control.innerHTML = tag(row ? labels(profiles,row).active : 'No active gym','Workout: Foundry · Fictional demo');
     } catch {
       if (control.isConnected) control.innerHTML = tag('Active gym unavailable','Workout: Foundry · Fictional demo');
     }
@@ -54,15 +52,14 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     navigate();
   }
   function startEditor(id, invoker) {
-    returning = {invoker,y:scrollY};
-    history.pushState({spottr:'gym-editor',id},'');
+    history.pushState({spottr:'gym-editor',id,invoker,y:scrollY},'');
     navigate();
   }
   function restoreList(panel) {
     if (!returning) return;
     const {invoker,y} = returning;
     returning = undefined;
-    scrollTo(0,y);
+    scrollTo(0,y ?? 0);
     focus($(invoker) || $('gym-add'));
   }
   function list() {
@@ -76,9 +73,10 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     let snapshot, working = false;
     const add = $('gym-add');
     add.disabled = true;
-    add.onclick = () => startEditor(undefined,add.id);
+    add.onclick = () => {if (!working) startEditor(undefined,add.id);};
     const rowControl = (kind,id) => `gym-${kind}-${id}`;
     function draw(snap, changed, nextFocus) {
+      area.before(notice);
       snapshot = snap;
       const {profiles,selection} = snap;
       area.removeAttribute('aria-busy');
@@ -93,13 +91,14 @@ export function gymViews({getStore, frame, reveal, navigate}) {
       }).join('')}</ul>${selection.id ? '<button id="gym-clear" class="link">Clear active gym</button>' : ''}` : '<p>No gyms saved yet. Add your first gym to get started.</p>';
       for (const row of profiles) {
         $(rowControl('pick',row.id)).onclick = () => select(row.id);
-        $(rowControl('edit',row.id)).onclick = () => startEditor(row.id,rowControl('edit',row.id));
+        $(rowControl('edit',row.id)).onclick = () => {if (!working) startEditor(row.id,rowControl('edit',row.id));};
       }
       if ($('gym-clear')) $('gym-clear').onclick = () => select(null);
       if (nextFocus) focus($(nextFocus));
       restoreList(panel);
     }
     function retry(text) {
+      area.before(notice);
       snapshot = undefined;
       area.removeAttribute('aria-busy');
       area.innerHTML = '<button id="gym-retry" class="link">Reload gyms</button>';
@@ -135,8 +134,10 @@ export function gymViews({getStore, frame, reveal, navigate}) {
         } else {
           const saved = await getStore().readGyms();
           if (!panel.isConnected) return;
-          if (saved.selection.revision !== previous.revision && saved.selection.id !== id) return retry('Active gym changed in another view. Reload gyms before choosing again.');
-          if (saved.selection.id === id) return draw(saved,false,id === null ? rowControl('pick',previous.id) : invoker);
+          if (saved.selection.id === id && saved.selection.revision === previous.revision+1) {
+            return draw(saved,false,id === null ? rowControl('pick',previous.id) : invoker);
+          }
+          if (saved.selection.revision !== previous.revision) return retry('Active gym changed in another view. Reload gyms before choosing again.');
           draw(saved,false);
           // Place recovery directly before its keyboard retry target.
           const control = $(invoker);
@@ -156,6 +157,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     load(false);
   }
   function edit(route) {
+    returning = {invoker:route.invoker,y:route.y};
     const panel = show(`<h1>${route.id ? 'Edit gym' : 'Add gym'}</h1><div class="gym-editor-body">${route.id?'Loading gym…':''}</div>`, 'editor');
     const area = panel.querySelector('.gym-editor-body');
     $('home').textContent = '← Back';
@@ -186,6 +188,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
         <p>Your unsaved changes will be lost.</p><button id="gym-keep" class="btn" autofocus>Keep editing</button><button id="gym-drop" class="link">Discard changes</button></dialog>`;
       const name = $('gym-name'), address = $('gym-address'), save = $('gym-save'), reload = $('gym-reload');
       const notice = panel.querySelector('.gym-save-error');
+      const panelForSave = notice.parentElement;
       name.value = initial.name;
       address.value = initial.address;
       state.dirty = () => name.value !== initial.name || address.value !== initial.address;
@@ -205,7 +208,6 @@ export function gymViews({getStore, frame, reveal, navigate}) {
         reload.hidden = false;
         alert(panelForSave,'Gym changed in another view. Reload the saved version to replace this draft, or cancel.');
       }
-      const panelForSave = notice.parentElement;
       reload.onclick = async () => {
         if (state.working) return;
         state.working = true;
@@ -278,6 +280,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
   function interceptBack() {
     if (!editor?.panel.isConnected || editor.leaving || history.state?.spottr === 'gym-editor') return false;
     if (!editor.working && !editor.dirty?.()) return false;
+    // Restore the editor entry without tearing down its live draft or dialog.
     history.pushState(editor.route,'');
     if (!editor.working) editor.discard();
     return true;

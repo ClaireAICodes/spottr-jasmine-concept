@@ -204,7 +204,8 @@ function closeSheet(focus=sheet,steps=1){
 }
 
 history.scrollRestoration='manual';
-history.replaceState({spottr:'home'},'');
+const gymRoutes = ['gyms','gym-editor'];
+if (!gymRoutes.includes(history.state?.spottr)) history.replaceState({spottr:'home'},'');
 const missingPreference = 'Could not read PR celebrations on this device.';
 function settingsView() {
   frame(`<h1>Settings</h1><div class="preference"><h2>Personal records</h2>
@@ -691,6 +692,10 @@ async function boot() {
     store ??= await openWorkoutStore();
     ({current:c,history:log,template:future}=await store.read());
     const readFailed = await preferenceUnavailable();
+    if (gymRoutes.includes(history.state?.spottr)) {
+      lock(false);
+      return navigate();
+    }
     home();
     if (readFailed) alertUser(missingPreference+' Open Settings to retry.');
   } catch {
