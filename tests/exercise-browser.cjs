@@ -99,7 +99,7 @@ async function exerciseLibrary({browser,url,abortNext}) {
     assert.deepEqual((await call(a,'readExercises','cafe\u0301')).map(x=>x.bib),[1,2]);
     // Synthetic external writer models metadata supplied by a future/importing slice.
     await b.evaluate(id => new Promise((ok,no) => {
-      const req = indexedDB.open(`spottr-s01:${location.pathname}`,3);
+      const req = indexedDB.open(`spottr-s01:${location.pathname}`,4);
       req.onerror = () => no(req.error);
       req.onsuccess = () => {
         const db = req.result;
