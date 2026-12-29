@@ -108,6 +108,15 @@ body.with-primary-rail, body:has(> main > .exercise-screen) {
   background:white;color:var(--ink);font:16px/1.45 Arial;letter-spacing:normal;text-align:start;
 }
 .exercise-form textarea {resize:vertical;}
+.setup-media {margin-top:20px;}
+.setup-media h2 {display:flex;justify-content:space-between;gap:8px;}
+.setup-media input[hidden],.setup-media img[hidden] {display:none;}
+.setup-media ul {margin:8px 0 0;padding:0;list-style:none;}
+.setup-media li {display:grid;grid-template-columns:54px minmax(0,1fr) auto;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #c5c8c0;}
+.setup-media small {display:block;color:var(--grey);}
+.setup-media-thumb {width:54px;height:44px;overflow:hidden;border-radius:7px;background:#e9eefc;}
+.setup-media img {object-fit:cover;display:block;}
+.setup-media-error {color:#902013;font-weight:bold;}
 .exercise-form #exercise-invalid,.exercise-recovery [role=alert] {color:#902013;font-weight:bold;}
 .exercise-recovery [role=alert]:not(:empty) {margin-top:14px;padding:14px;border:2px solid;border-radius:14px;background:white;}
 .exercise-recovery {scroll-margin-block:8px;padding-bottom:4px;}

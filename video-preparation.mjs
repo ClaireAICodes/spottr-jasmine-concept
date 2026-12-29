@@ -230,7 +230,7 @@ async function run(source, task) {
 }
 
 let inFlight = false;
-export async function prepareSetupVideo(source,{signal} = {}) {
+export async function prepareSetupVideo(source,{signal,onDrain} = {}) {
   if (signal?.aborted) fail('cancelled');
   if (!(source instanceof Blob) || !source.size) fail('malformed');
   if (source.size > L.sourceBytes) fail('source-limit');
@@ -256,5 +256,6 @@ export async function prepareSetupVideo(source,{signal} = {}) {
     clearTimeout(timer);
     signal?.removeEventListener('abort',onAbort);
   });
+  onDrain?.(job.then(()=>{},()=>{}));
   return interruptible(job,controller.signal);
 }

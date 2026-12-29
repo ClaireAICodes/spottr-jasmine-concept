@@ -192,7 +192,7 @@ let inFlight = false;
 
 // Abort/timeout rejects the public promise without publishing a late result.
 // Native work may be uninterruptible; the slot stays held until cleanup.
-export async function prepareSetupPhoto(source,{signal} = {}) {
+export async function prepareSetupPhoto(source,{signal,onDrain} = {}) {
   if (signal?.aborted) fail('cancelled');
   if (!(source instanceof Blob) || !source.size) fail('malformed');
   if (source.size > PHOTO_LIMITS.sourceBytes) fail('source-limit');
@@ -223,5 +223,6 @@ export async function prepareSetupPhoto(source,{signal} = {}) {
     clearTimeout(timer);
     signal?.removeEventListener('abort',onAbort);
   });
+  onDrain?.(job.then(()=>{},()=>{}));
   return Promise.race([job,stop]);
 }

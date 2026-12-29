@@ -1,4 +1,5 @@
 import {normalizeExerciseDraft,exerciseSearchKey} from './exercise.mjs';
+import {setupMediaEditor} from './exercise-media-editor.mjs';
 
 const keys=['name','category','setup'];
 const same=(a,b)=>keys.every(key=>a[key]===b[key]);
@@ -29,7 +30,10 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
       if (draft.restore) finishRestore(draft,true);
       return true;
     }
-    if (!draft.working && !draft.dirty?.()) return false;
+    if (!draft.working && !draft.dirty?.()) {
+      draft.disposeMedia?.();
+      return false;
+    }
     if (!draft.restore) {
       let done;
       const ready=new Promise(resolve=>{done=resolve;});
@@ -59,6 +63,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
       if (state.working || state.leaving || state.restore) return;
       if (!force && state.dirty?.()) return state.confirm();
       state.leaving=true;
+      state.disposeMedia?.();
       history.back();
     }
     panel.querySelector('header button').onclick=()=>leave();
@@ -87,6 +92,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
     let id=editing?base.id:crypto.randomUUID();
     let intent, stale=false;
     function form(initial) {
+      state.disposeMedia?.();
       panel.querySelector('.exercise-editor-body').innerHTML=`<div class="exercise-split"><div><h1 tabindex="-1">${heading}</h1>${copying?
         `<div class="exercise-transfer">${bib(initial)} Original <span aria-hidden="true">→</span> <span class="exercise-bib exercise-bib-new" aria-hidden="true"></span> <span>New</span></div><p>This makes a separate exercise. Your original stays unchanged.</p>`:editing?
         `<div class="exercise-transfer">${bib(initial)} Shared exercise</div><p>Changes apply to future workouts using this entry. Your current workout and History stay as they are.</p>`:
@@ -95,6 +101,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
         <p id="exercise-invalid" role="alert"></p><p id="exercise-same" role="status"></p>
         <label for="exercise-category">Category <small>Optional</small></label><input id="exercise-category" name="category" dir="auto" placeholder="e.g. Chest">
         <label for="exercise-setup">Notes &amp; setup <small>Optional</small></label><textarea id="exercise-setup" name="setup" dir="auto" rows="4" placeholder="Seat, grip or a cue to remember"></textarea>
+        <section class="setup-media" aria-labelledby="setup-media-title"></section>
         <div class="exercise-recovery"><div role="alert" tabindex="-1"></div><button type="${copying?'button':'submit'}" class="exercise-key" id="exercise-save">${copying?'Save copy':editing?'Save changes':'Save exercise'}</button></div>
         <button type="button" class="link exercise-cancel">Cancel</button></form></div>
         <dialog class="exercise-editor-dialog" aria-labelledby="exercise-confirm-title" aria-describedby="exercise-confirm-text"><h2 id="exercise-confirm-title"></h2><p id="exercise-confirm-text"></p>
@@ -108,7 +115,20 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
       // when its displayed value has not changed.
       const values=()=>Object.fromEntries(fields.map(field=>[field.name,field.value]));
       const displayed=values();
-      state.dirty=()=>stale || !!intent || !same(values(),displayed);
+      const saveLabel=save.textContent;
+      function revised() {
+        if (intent && !stale && !save.hidden) {
+          intent=undefined;
+          notice.textContent='';
+          save.textContent=saveLabel;
+        }
+      }
+      const media=setupMediaEditor(find('.setup-media'),{initial:initial?.media,
+        readAsset:key=>getStore().readMediaAsset(key),focus,changed(){
+          revised();save.disabled=state.working || media.pending();
+        }});
+      state.disposeMedia=media.dispose;
+      state.dirty=()=>stale || !!intent || media.dirty() || !same(values(),displayed);
       const draftFields=()=>Object.fromEntries(fields.map(field=>[field.name,field.value===displayed[field.name]?initialFields[field.name]:field.value]));
       const update=()=>{
         name.removeAttribute('aria-invalid');
@@ -116,7 +136,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
         find('#exercise-same').textContent=rows.some(row=>row.id!==id && exerciseSearchKey(row.name)===exerciseSearchKey(name.value))?
           'Same name, separate entries. Check the number.':'';
       };
-      formEl.oninput=update;
+      formEl.oninput=event=>{if (fields.includes(event.target)) {revised();update();}};
       update();
       find('.exercise-cancel').onclick=()=>leave();
       const [keep,confirm]=dialog.querySelectorAll('button');
@@ -134,8 +154,9 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
       state.confirm=ask;
       const controls=working=>{
         state.working=working;
-        fields.forEach(field=>{field.readOnly=working || !!intent;});
-        save.disabled=working;
+        fields.forEach(field=>{field.readOnly=working;});
+        media.lock(working);
+        save.disabled=working || media.pending();
       };
       const failure=(text,action)=>{
         notice.textContent=text;
@@ -162,10 +183,10 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
         } finally {controls(false);}
       }
       async function submit() {
-        if (state.working || state.leaving || state.restore || save.hidden) return;
+        if (state.working || state.leaving || state.restore || save.hidden || media.pending()) return;
         if (stale) return ask(true);
-        let fieldsToSave;
-        try {fieldsToSave=intent ?? normalizeExerciseDraft(draftFields());}
+        let attempt;
+        try {attempt=intent ?? {fields:normalizeExerciseDraft(draftFields()),attachments:media.intent()};}
         catch {
           find('#exercise-invalid').textContent='Enter an exercise name.';
           name.setAttribute('aria-invalid','true');focus(name);return;
@@ -175,30 +196,35 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
         let result, rejected=false;
         try {
           const store=getStore();
+          const {fields,attachments}=attempt;
           if (editing && intent) {
             const latest=await store.readExercise(id);
             if (latest?.revision!==initial.revision) {
-              result=latest?.revision===initial.revision+1 && same(latest,intent)?
+              const refs=latest?.media ?? [];
+              result=latest?.revision===initial.revision+1 && same(latest,fields) &&
+                refs.length===attachments.length && refs.every((ref,i)=>ref.key===attachments[i].key)?
                 {status:'unchanged',exercise:latest}:{status:latest?'stale':'missing'};
             }
           }
-          result ??= await (copying?store.copyExercise(id,sourceId,initial.revision,fieldsToSave):
-            editing?store.editExercise(id,initial.revision,fieldsToSave):store.createExercise(id,fieldsToSave));
-        } catch {rejected=true;intent=fieldsToSave;}
+          result ??= await (copying?store.copyExercise(id,sourceId,initial.revision,fields,attachments):
+            editing?store.editExercise(id,initial.revision,fields,attachments):store.createExercise(id,fields,attachments));
+        } catch {rejected=true;intent=attempt;}
         await state.restore?.ready;
         controls(false);
         const saved=!rejected && (result.status==='saved' || result.status==='unchanged');
         if (saved && state.fallback && history.state?.editorKey!==state.route.editorKey) {
           state.leaving=true;
+          media.dispose();
           if (panel.isConnected) navigate();
           return;
         }
         recover(state);
         if (!here()) return;
         update();
-        if (rejected) return failure('Couldn’t save on this device. Your draft is still here.','Retry save');
+        if (rejected) return failure('Couldn’t save on this device. Your draft is still here. If storage is full, free space or remove media.','Retry save');
         if (saved) {
           state.leaving=true;
+          media.dispose();
           return onSaved(state.route,result.exercise);
         }
         stale=existing;
@@ -206,7 +232,7 @@ export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal,navigate,
           'This exercise changed elsewhere. Your draft hasn’t been saved. Reload to replace it with the saved version.','Reload saved version');
         // A different receipt under this UUID must never be overwritten or
         // silently retried under a fresh identity.
-        intent=fieldsToSave;controls(false);
+        intent=attempt;controls(false);
         save.hidden=true;
         failure('This save conflicts with an existing entry. Your draft hasn’t been saved.','');
       }
