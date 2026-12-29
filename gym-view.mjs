@@ -93,7 +93,13 @@ function deviceLocation(station, initial, {locked, reveal, focus}) {
   };
   updateOffline();
   render();
-  return {stop,updateOffline,get point() {return point;}};
+  const setBusy = busy => {
+    for (const button of [locate,remove]) {
+      if (busy) button.setAttribute('aria-disabled','true');
+      else button.removeAttribute('aria-disabled');
+    }
+  };
+  return {stop,updateOffline,setBusy,get point() {return point;}};
 }
 
 export function gymViews({getStore, frame, reveal, navigate}) {
@@ -276,8 +282,8 @@ export function gymViews({getStore, frame, reveal, navigate}) {
           <p role="status" aria-atomic="true"></p><p class="gym-location-error" role="alert"></p>
           <div class="gym-location-actions"><button type="button" id="gym-locate">Use current location</button>
           <button type="button" class="link" id="gym-remove" hidden>Remove location</button></div></section>
-        <div class="gym-save-error" role="alert"></div><button class="btn" id="gym-save">Save gym</button>
-        <button class="link" type="button" id="gym-reload" hidden>Reload saved version</button><button type="button" class="link" id="gym-cancel">Cancel</button></div></form>
+        <div class="gym-stack"><div class="gym-save-error" role="alert"></div><button class="btn" id="gym-save">Save gym</button>
+        <button class="link" type="button" id="gym-reload" hidden>Reload saved version</button><button type="button" class="link" id="gym-cancel">Cancel</button></div></div></form>
         <dialog id="gym-discard" aria-labelledby="gym-discard-title"><h2 id="gym-discard-title">Discard changes?</h2>
         <p>Your unsaved changes will be lost.</p><button id="gym-keep" class="btn" autofocus>Keep editing</button><button id="gym-drop" class="link">Discard changes</button></dialog>`;
       const name = $('gym-name'), address = $('gym-address'), save = $('gym-save'), reload = $('gym-reload');
@@ -309,6 +315,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
         if (state.working) return;
         location.stop();
         state.working = true;
+        location.setBusy(true);
         reload.setAttribute('aria-disabled','true');
         try {
           const latest = await getStore().readGym(id);
@@ -318,7 +325,11 @@ export function gymViews({getStore, frame, reveal, navigate}) {
           focus($('gym-name'));
         } catch {
           if (panel.isConnected) alert(panelForSave,'Can’t reload the saved version. Your draft is still here.');
-        } finally {state.working = false;reload.removeAttribute('aria-disabled');}
+        } finally {
+          state.working = false;
+          location.setBusy(false);
+          reload.removeAttribute('aria-disabled');
+        }
       };
       panel.querySelector('form').onsubmit = async event => {
         event.preventDefault();
@@ -333,6 +344,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
         }
         const data = getStore();
         state.working = name.readOnly = address.readOnly = true;
+        location.setBusy(true);
         save.setAttribute('aria-disabled','true');
         save.textContent = 'Saving…';
         notice.textContent = '';
@@ -356,6 +368,7 @@ export function gymViews({getStore, frame, reveal, navigate}) {
           if (panel.isConnected) alert(panelForSave,'Gym wasn’t confirmed saved. Your draft is still here. Try saving again.');
         } finally {
           state.working = name.readOnly = address.readOnly = false;
+          location.setBusy(false);
           save.removeAttribute('aria-disabled');
           save.textContent = 'Save gym';
           if (saved && panel.isConnected) success();
