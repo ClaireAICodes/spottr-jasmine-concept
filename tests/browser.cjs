@@ -83,6 +83,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
+    if (process.env.SPOTTR_RECOVERY_ONLY) return await require('./exercise-recovery-browser.cjs').exerciseRecovery({browser,url,abortNext,blockWrites},process.env.SPOTTR_RECOVERY_ONLY);
     if (process.env.SPOTTR_GYM_LOCATION_ONLY === '1') return await exerciseGymLocation({browser,url,abortNext,blockWrites,evidence});
     if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
     if (process.env.SPOTTR_SNAPSHOT_ONLY === '1') return await exerciseSnapshots({browser,url,abortNext,blockWrites});
