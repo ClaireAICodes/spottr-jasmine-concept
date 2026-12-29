@@ -34,11 +34,14 @@ const server = createServer((req,res) => {
   res.writeHead(200,{'Content-Type':types[extname(file)],'Cache-Control':'no-store'}).end(served.get(file));
 });
 const click = (page,id) => page.locator('#'+id).click();
-const stopAndFinish = async page => {
-  await click(page,'stop');
+const finishFromReady = async page => {
   for (let i=0;i<4;i++) { await click(page,'skip'); await click(page,'omit'); }
   await click(page,'finish');
   await page.getByRole('heading',{name:'Workout saved',exact:true}).waitFor();
+};
+const stopAndFinish = async page => {
+  await click(page,'stop');
+  await finishFromReady(page);
 };
 const logSet = async (page,kg,reps) => {
   for (const id of ['open','start','end']) await click(page,id);
@@ -47,11 +50,8 @@ const logSet = async (page,kg,reps) => {
   await click(page,'commit');
   await page.locator('#stop').waitFor();
 };
-const snapshot = page => page.evaluate(({name,exerciseUpgrade,mediaUpgrade}) => new Promise((ok,no) => {
-  const req = indexedDB.open(name);
-  req.onerror = () => no(req.error);
-  req.onsuccess = () => {
-    const db = req.result;
+const snapshot = (page,useHeld = false) => page.evaluate(({name,exerciseUpgrade,mediaUpgrade,useHeld}) => new Promise((ok,no) => {
+  const read = db => {
     const names = mediaUpgrade ? [...db.objectStoreNames].filter(key => key !== 'mediaAssets')
       : exerciseUpgrade ? [...db.objectStoreNames].filter(key => !['exercises','exerciseIntents'].includes(key)) : ['meta','sessions','sets'];
     const tx = db.transaction(names);
@@ -59,10 +59,15 @@ const snapshot = page => page.evaluate(({name,exerciseUpgrade,mediaUpgrade}) => 
       const store = tx.objectStore(key);
       return [store.getAllKeys(),store.getAll()];
     });
-    tx.oncomplete = () => { db.close(); ok({version:db.version,names,rows:rows.map(pair => pair.map(r => r.result))}); };
-    tx.onabort = () => { db.close(); no(tx.error); };
+    tx.oncomplete = () => { if (!useHeld) db.close(); ok({version:db.version,names,rows:rows.map(pair => pair.map(r => r.result))}); };
+    tx.onabort = () => { if (!useHeld) db.close(); no(tx.error); };
   };
-}),{name:dbName,exerciseUpgrade,mediaUpgrade});
+  // A new open would queue behind the deliberately blocked upgrade request.
+  if (useHeld) return read(window.heldDb);
+  const req = indexedDB.open(name);
+  req.onerror = () => no(req.error);
+  req.onsuccess = () => read(req.result);
+}),{name:dbName,exerciseUpgrade,mediaUpgrade,useHeld});
 const control = page => page.waitForFunction(() => !!navigator.serviceWorker.controller);
 const keys = page => page.evaluate(async () => (await caches.keys()).sort());
 const evidence = process.env.SPOTTR_EVIDENCE;
@@ -71,6 +76,11 @@ const holdLegacy = observer => observer.evaluate(({name,version}) => new Promise
   const req = indexedDB.open(name,version);
   req.onsuccess = () => { window.heldDb = req.result; ok(); };
   req.onerror = () => no(req.error);
+}),{name:dbName,version:oldDb});
+const tryOldVersion = observer => observer.evaluate(({name,version}) => new Promise(ok => {
+  const req = indexedDB.open(name,version);
+  req.onerror = () => ok(req.error.name);
+  req.onsuccess = () => { req.result.close(); ok('opened'); };
 }),{name:dbName,version:oldDb});
 
 async function exerciseOfflineLibrary(page,newPage,url,before) {
@@ -170,6 +180,10 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     const bypass = await newPage();
     await bypass.goto(url);
     await bypass.locator('#open').waitFor();
+    const probeUnpinned = mediaUpgrade && process.env.SPOTTR_MEDIA_BYPASS_PROBE === '1';
+    // v3 app connections close on versionchange. Pin a real v3 connection for
+    // this deliberate bypass fence; separately reproduce unpinned behavior.
+    if (mediaUpgrade && !probeUnpinned) await holdLegacy(observer);
     const cdp = await ctx.newCDPSession(bypass);
     await cdp.send('Network.enable');
     await cdp.send('Network.setBypassServiceWorker',{bypass:true});
@@ -178,10 +192,27 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
       cdp.send('Page.reload',{ignoreCache:true})
     ]);
     assert.equal(bypassed.fromServiceWorker(),false);
+    if (probeUnpinned) {
+      await bypass.locator('#my-gyms').waitFor();
+      assert.equal(await b.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting),true);
+      assert.deepEqual(await snapshot(observer),{...before,version:newDb});
+      assert.deepEqual(await keys(observer),[prefix+oldShell,prefix+newShell,unrelated].sort());
+      await shot(bypass,'s03c-bypass-migrated-while-waiting.png');
+      assert.equal((await b.reload()).fromServiceWorker(),true);
+      const failure = b.getByRole('alert');
+      await failure.waitFor();
+      assert.equal(await b.locator('#open').count(),0);
+      assert.equal(await tryOldVersion(observer),'VersionError');
+      await shot(b,'s03c-bypass-old-shell-reopen.png');
+      assert.deepEqual(errors,[]);
+      console.log(`REPRO: unpinned network bypass committed DB v${newDb} while v${newShell} waited; worker-served v${oldShell} cannot reopen: ${await failure.innerText()}`);
+      return;
+    }
     await bypass.getByRole('alert').filter({hasText:'Close other Spottr tabs'}).waitFor();
     assert.equal(await bypass.locator('#open').count(),0);
-    assert.deepEqual(await snapshot(a),before);
+    assert.deepEqual(await (mediaUpgrade ? snapshot(observer,true) : snapshot(a)),before);
     await bypass.close();
+    if (mediaUpgrade) await observer.evaluate(() => window.heldDb.close());
 
     await ctx.setOffline(true);
     served = null; // No network fallback, including from the worker process.
@@ -217,7 +248,7 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     await next.locator('#my-gyms').waitFor();
     assert.equal(await observer.evaluate(async key => (await (await caches.open(key)).match('/sentinel')).text(),unrelated),'retained');
     assert.deepEqual(await keys(observer),[prefix+newShell,unrelated]);
-    console.log(`PASS: v${oldShell} last-client wait and offline reload; bypass fence; real IDB blocked recovery; exact prior data preserved; unrelated cache retained.`);
+    console.log(`PASS: v${oldShell} last-client wait and offline reload; bypass fence${mediaUpgrade?' with held DB connection':''}; real IDB blocked recovery; exact prior data preserved; unrelated cache retained.`);
 
     await click(next,'settings');
     await next.locator('#pr-celebrations[aria-checked=false]').waitFor();
@@ -228,12 +259,8 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     await click(next,'home');
     if (mediaUpgrade) {
       await next.close();
-      const result = await require('./media-upgrade-browser.cjs').exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newDb,stopAndFinish});
-      assert.equal(await observer.evaluate(({name,version}) => new Promise(ok => {
-        const req = indexedDB.open(name,version);
-        req.onerror = () => ok(req.error.name);
-        req.onsuccess = () => { req.result.close(); ok('opened'); };
-      }),{name:dbName,version:oldDb}),'VersionError');
+      const result = await require('./media-upgrade-browser.cjs').exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newDb,finishFromReady});
+      assert.equal(await tryOldVersion(observer),'VersionError');
       assert.deepEqual(errors,[]);
       console.log('PASS: offline media migration, cold reopens, independent copies, frozen playback and v3 downgrade rejected.',result);
       return;
@@ -290,11 +317,7 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     assert.deepEqual(await reopened.locator('.closeout-entry[open] .logged-actual').allInnerTexts(),['85 kg × 8 reps']);
     assert.match(await reopened.locator('.closeout-entry[open]').innerText(),/Foundry/);
     await shot(reopened,'s03a-offline-history.png');
-    assert.equal(await observer.evaluate(name => new Promise(ok => {
-      const req = indexedDB.open(name,1);
-      req.onerror = () => ok(req.error.name);
-      req.onsuccess = () => { req.result.close(); ok('opened'); };
-    }),dbName),'VersionError');
+    assert.equal(await tryOldVersion(observer),'VersionError');
     assert.deepEqual(errors,[]);
     console.log('PASS: offline v9 edit/select/clear across reopen, prior History and preference, preserved Rest then finish, and v1 rollback rejected.');
   } finally {

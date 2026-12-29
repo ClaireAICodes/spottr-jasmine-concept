@@ -56,7 +56,7 @@ async function syntheticUploads(page) {
   return fixtures.map((bytes,i) => ({name:i?'geometry.webm':'geometry.jpg',mimeType:i?'video/webm':'image/jpeg',buffer:Buffer.from(bytes)}));
 }
 
-async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newDb,stopAndFinish}) {
+async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newDb,finishFromReady}) {
   const coldOpen = async () => {
     const page=await newPage();
     assert.equal((await page.goto(url)).fromServiceWorker(),true);
@@ -72,7 +72,7 @@ async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newD
     await button(page,'Edit exercise').click();
     await heading(page,'Edit exercise');
   };
-  const page = await coldOpen();
+  let page = await coldOpen();
   await page.bringToFront();
   assert.deepEqual(await snapshot(page),{...before,version:newDb});
   const legacy = await read(page);
@@ -83,7 +83,9 @@ async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newD
   await button(page,'Exercises').click();
   await showExercise(page,1,sourceName);
   await page.getByText('Synthetic seat marker',{exact:true}).waitFor();
+  await button(page,'← Back to Exercises').click();
   await showExercise(page,2,spareName);
+  await button(page,'← Back to Exercises').click();
   await showExercise(page,1,sourceName);
   await edit(page);
   const files = await syntheticUploads(page);
@@ -94,7 +96,7 @@ async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newD
     await page.waitForFunction(count => [...document.querySelectorAll('.setup-media li small')]
       .filter(el=>el.textContent.startsWith('Ready to save')).length===count,i+1);
   }
-  await button(page,'Save exercise').click();
+  await button(page,'Save changes').click();
   await heading(page,sourceName);
   await strip(page).getByRole('button',{name:'Photo 1 of 2'}).waitFor();
   const original = await exercise(page,'demo-chest-press');
@@ -105,17 +107,17 @@ async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newD
   await page.getByLabel('Exercise name').fill(copyName);
   await button(page,'Save copy').click();
   await heading(page,copyName);
-  await showExercise(page,3,copyName);
   await strip(page).getByRole('button',{name:'Video 2 of 2'}).waitFor();
   await edit(page);
   await button(page,'Remove Video 2').click();
-  await button(page,'Save exercise').click();
+  await button(page,'Save changes').click();
   await heading(page,copyName);
   await strip(page).getByRole('button',{name:'Photo 1 of 1'}).waitFor();
   assert.deepEqual(await exercise(page,'demo-chest-press'),original);
 
   // The resumed v3 occurrence must not see the newly saved live frames.
-  await click(page,'rail-home');
+  await page.close();
+  page = await coldOpen();
   await click(page,'open');
   await page.locator('#stop').waitFor();
   assert.deepEqual((await read(page)).current,legacy.current);
@@ -124,9 +126,7 @@ async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newD
   await page.locator('#start').waitFor();
   assert.equal(await strip(page).count(),0);
   assert.ok((await read(page)).current.lineup.every(row=>!Object.hasOwn(row,'media')));
-  for (let i=0;i<4;i++) {await click(page,'skip');await click(page,'omit');}
-  await click(page,'finish');
-  await heading(page,'Workout saved');
+  await finishFromReady(page);
   await click(page,'history');
   await page.locator('.closeout-entry[open] .logged-actual').filter({hasText:'85 kg × 8 reps'}).waitFor();
   assert.equal(await page.locator('.closeout-entry').count(),2);
@@ -146,9 +146,10 @@ async function exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newD
   await edit(writer);
   await button(writer,'Remove Video 2').click();
   await button(writer,'Remove Photo 1').click();
-  await button(writer,'Save exercise').click();
+  await button(writer,'Save changes').click();
   await heading(writer,sourceName);
   await strip(writer).getByText('No media yet. Add in Edit exercise.').waitFor();
+  await button(writer,'← Back to Exercises').click();
   await showExercise(writer,3,copyName);
   await strip(writer).getByRole('button',{name:'Photo 1 of 1'}).waitFor();
   await writer.close();
