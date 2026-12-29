@@ -98,7 +98,8 @@ body.with-primary-rail, body:has(> main > .exercise-screen) {
   border-radius:16px;background:var(--blue);color:white;box-shadow:0 4px var(--ink);font-size:18px;
 }
 .exercise-transfer {display:flex;align-items:center;gap:10px;margin:16px 0 22px;font-weight:bold;}
-.exercise-transfer .exercise-bib {background:white;}
+.exercise-transfer .exercise-bib:not(.exercise-bib-new) {background:white;}
+.exercise-screen .exercise-duplicate {display:block;margin-top:9px;min-height:46px;}
 .exercise-form label {display:flex;justify-content:space-between;margin-top:8px;background:none;cursor:text;}
 .exercise-form label:first-child {margin-top:0;}
 .exercise-form label small,.exercise-form #exercise-same {color:var(--grey);font-size:14px;font-weight:normal;}

@@ -3,7 +3,7 @@ import {normalizeExerciseDraft,exerciseSearchKey} from './exercise.mjs';
 const keys=['name','category','setup'];
 const same=(a,b)=>keys.every(key=>a[key]===b[key]);
 
-export function exerciseEditor({getStore,show,navigate,focus,bib,onSaved,reveal}) {
+export function exerciseEditor({getStore,show,focus,bib,onSaved,reveal}) {
   let active;
   function interceptBack() {
     const draft=active;
@@ -26,8 +26,11 @@ export function exerciseEditor({getStore,show,navigate,focus,bib,onSaved,reveal}
   }
   async function render(route) {
     const editing=route.spottr==='exercise-edit';
-    const heading=editing?'Edit exercise':'New exercise';
-    const panel=show(`<button class="link" id="exercise-editor-back">← Back to ${editing?'Exercise':'Exercises'}</button>`,
+    const copying=route.spottr==='exercise-copy';
+    const existing=editing || copying;
+    const sourceId=copying?route.sourceId:route.exerciseId;
+    const heading=copying?'Duplicate exercise':editing?'Edit exercise':'New exercise';
+    const panel=show(`<button class="link" id="exercise-editor-back">← Back to ${copying?'Original':existing?'Exercise':'Exercises'}</button>`,
       `<div class="exercise-editor-body"><h1>${heading}</h1><div class="exercise-read-error"><p role="status">Loading exercises…</p></div></div>`);
     const state=active={route,panel};
     const here=()=>panel.isConnected && history.state?.editorKey===route.editorKey;
@@ -54,30 +57,31 @@ export function exerciseEditor({getStore,show,navigate,focus,bib,onSaved,reveal}
       return;
     }
     if (!here()) return;
-    const base=editing?rows.find(row=>row.id===route.exerciseId):undefined;
-    if (editing && !base) {
+    const base=existing?rows.find(row=>row.id===sourceId):undefined;
+    if (existing && !base) {
       panel.querySelector('h1').textContent='Exercise unavailable';
       panel.querySelector('.exercise-read-error').remove();
       return;
     }
-    const id=base?.id ?? crypto.randomUUID();
+    let id=editing?base.id:crypto.randomUUID();
     let intent, stale=false;
     function form(initial) {
-      panel.querySelector('.exercise-editor-body').innerHTML=`<div class="exercise-split"><div><h1 tabindex="-1">${heading}</h1>${editing?
+      panel.querySelector('.exercise-editor-body').innerHTML=`<div class="exercise-split"><div><h1 tabindex="-1">${heading}</h1>${copying?
+        `<div class="exercise-transfer">${bib(initial)} Original <span aria-hidden="true">→</span> <span class="exercise-bib exercise-bib-new" aria-hidden="true"></span> <span>New</span></div><p>This makes a separate exercise. Your original stays unchanged.</p>`:editing?
         `<div class="exercise-transfer">${bib(initial)} Shared exercise</div><p>Changes apply to future workouts using this entry. Your current workout and History stay as they are.</p>`:
         '<p>Available across all your gyms.</p>'}</div><form class="exercise-form" novalidate>
         <label for="exercise-name">Exercise name</label><input id="exercise-name" name="name" required dir="auto" aria-describedby="exercise-invalid exercise-same">
         <p id="exercise-invalid" role="alert"></p><p id="exercise-same" role="status"></p>
         <label for="exercise-category">Category <small>Optional</small></label><input id="exercise-category" name="category" dir="auto" placeholder="e.g. Chest">
         <label for="exercise-setup">Notes &amp; setup <small>Optional</small></label><textarea id="exercise-setup" name="setup" dir="auto" rows="4" placeholder="Seat, grip or a cue to remember"></textarea>
-        <div class="exercise-recovery"><div role="alert" tabindex="-1"></div><button class="exercise-key" id="exercise-save">${editing?'Save changes':'Save exercise'}</button></div>
+        <div class="exercise-recovery"><div role="alert" tabindex="-1"></div><button type="${copying?'button':'submit'}" class="exercise-key" id="exercise-save">${copying?'Save copy':editing?'Save changes':'Save exercise'}</button></div>
         <button type="button" class="link exercise-cancel">Cancel</button></form></div>
         <dialog class="exercise-editor-dialog" aria-labelledby="exercise-confirm-title" aria-describedby="exercise-confirm-text"><h2 id="exercise-confirm-title"></h2><p id="exercise-confirm-text"></p>
         <button class="exercise-key" autofocus>Keep editing</button><button class="link"></button></dialog>`;
       const find=selector=>panel.querySelector(selector);
       const formEl=find('form'), fields=keys.map(key=>formEl.elements.namedItem(key));
       const [name]=fields, save=find('#exercise-save'), dialog=find('dialog');
-      const notice=find('.exercise-recovery [role=alert]'), initialFields=initial ?? {name:'',category:'',setup:''};
+      const notice=find('.exercise-recovery [role=alert]'), initialFields=copying?{...initial,name:`${initial.name} (copy)`}:initial ?? {name:'',category:'',setup:''};
       fields.forEach(field=>{field.value=initialFields[field.name];});
       // HTML controls canonicalize line breaks. Preserve the loaded raw value
       // when its displayed value has not changed.
@@ -124,17 +128,17 @@ export function exerciseEditor({getStore,show,navigate,focus,bib,onSaved,reveal}
           const latest=await getStore().readExercises();
           await state.restore?.ready;
           if (!here()) return;
-          const row=latest.find(row=>row.id===id);
+          const row=latest.find(row=>row.id===sourceId);
           if (!row) {failure('Exercise unavailable. Your draft is still here.','Reload saved version');return;}
           rows=latest;intent=undefined;stale=false;
+          if (copying) id=crypto.randomUUID();
           form(row);focus(find('#exercise-name'));
         } catch {
           await state.restore?.ready;
           if (here()) failure('Couldn’t reload the saved version. Your draft is still here.','Reload saved version');
         } finally {controls(false);}
       }
-      formEl.onsubmit=async event=>{
-        event.preventDefault();
+      async function submit() {
         if (state.working || state.leaving || state.restore || save.hidden) return;
         if (stale) return ask(true);
         let fieldsToSave;
@@ -155,7 +159,8 @@ export function exerciseEditor({getStore,show,navigate,focus,bib,onSaved,reveal}
                 {status:'unchanged',exercise:latest}:{status:latest?'stale':'missing'};
             }
           }
-          result ??= await (editing?store.editExercise(id,initial.revision,fieldsToSave):store.createExercise(id,fieldsToSave));
+          result ??= await (copying?store.copyExercise(id,sourceId,initial.revision,fieldsToSave):
+            editing?store.editExercise(id,initial.revision,fieldsToSave):store.createExercise(id,fieldsToSave));
         } catch {rejected=true;intent=fieldsToSave;}
         await state.restore?.ready;
         controls(false);
@@ -166,15 +171,17 @@ export function exerciseEditor({getStore,show,navigate,focus,bib,onSaved,reveal}
           state.leaving=true;
           return onSaved(route,result.exercise);
         }
-        stale=editing;
-        if (editing) return failure(result.status==='missing'?'Exercise unavailable. Your draft hasn’t been saved.':
+        stale=existing;
+        if (existing) return failure(result.status==='missing'?'Exercise unavailable. Your draft hasn’t been saved.':
           'This exercise changed elsewhere. Your draft hasn’t been saved. Reload to replace it with the saved version.','Reload saved version');
         // A different receipt under this UUID must never be overwritten or
         // silently retried under a fresh identity.
         intent=fieldsToSave;controls(false);
         save.hidden=true;
         failure('This save conflicts with an existing entry. Your draft hasn’t been saved.','');
-      };
+      }
+      formEl.onsubmit=event=>{event.preventDefault();if (!copying) submit();};
+      if (copying) save.onclick=submit;
     }
     form(base);
     focus(panel.querySelector('h1'));

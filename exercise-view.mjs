@@ -8,6 +8,7 @@ const mast=`<div class="exercise-mast"><h1>Exercises</h1><p>All gyms · On this 
 const bib = ({bib}) => `<span class="exercise-bib">#${String(bib).padStart(2,'0')}</span>`;
 const meta = row => `<bdi>${escape(row.category || 'Uncategorised')}</bdi>${row.origin==='imported'?' · Imported':''}`;
 const back = '<button class="link" id="exercise-back">← Back to Exercises</button>';
+const backOriginal = '<button class="link" id="exercise-back">← Back to Original</button>';
 const focus = el => {
   el?.focus({preventScroll:true});
   el?.scrollIntoView({block:'nearest',behavior:'instant'});
@@ -19,20 +20,24 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     return document.getElementById('exercise-screen');
   }
   let flash;
-  const editor=exerciseEditor({getStore,show,navigate,focus,bib,reveal,onSaved(route,row) {
-    flash={id:row.id,text:route.spottr==='exercise-edit'?'Changes saved for future workouts.':'Exercise saved.'};
+  const editor=exerciseEditor({getStore,show,focus,bib,reveal,onSaved(route,row) {
+    const copying=route.spottr==='exercise-copy';
+    flash={id:row.id,text:copying?`Copy saved as #${String(row.bib).padStart(2,'0')}. Original unchanged.`:route.spottr==='exercise-edit'?'Changes saved for future workouts.':'Exercise saved.'};
     if (route.spottr==='exercise-edit') {
-      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:route.fromList,backSteps:(route.backSteps ?? 1)+1},'');
+      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:route.fromList,backSteps:(route.backSteps ?? 1)+1,
+        ...(route.originalSteps?{originalSteps:route.originalSteps+1}:{})},'');
       history.back();
     } else {
-      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:true},'');
+      history.replaceState({spottr:'exercise',exerciseId:row.id,fromList:copying?route.fromList:true,
+        ...(copying?{originalSteps:1}:{})},'');
       navigate();
     }
   }});
-  function openEditor(exerciseId,button) {
+  function openEditor(spottr,button,identity={}) {
     const state=history.state;
     history.replaceState({...state,returnTo:{id:button.id,y:button.closest('main').scrollTop}},'');
-    history.pushState({spottr:exerciseId?'exercise-edit':'exercise-new',editorKey:crypto.randomUUID(),exerciseId,fromList:state.fromList,backSteps:state.backSteps},'');
+    history.pushState({spottr,editorKey:crypto.randomUUID(),...identity,fromList:state.fromList,backSteps:state.backSteps,
+      originalSteps:state.originalSteps},'');
     navigate();
   }
   function backToList(state) {
@@ -43,10 +48,11 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     }
   }
   function detailFrame(state, body) {
-    const panel=show(back,body);
+    const panel=show(state.originalSteps?backOriginal:back,body);
     panel.querySelector('#exercise-back').onclick=event=>{
       event.currentTarget.disabled=true;
-      backToList(state);
+      if (state.originalSteps) history.go(-state.originalSteps);
+      else backToList(state);
     };
     return panel;
   }
@@ -74,7 +80,7 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     const searchArea=panel.querySelector('.exercise-search-area');
     searchArea.insertAdjacentHTML('afterend','<button class="exercise-key" id="exercise-new">＋ New exercise</button>');
     const add=panel.querySelector('#exercise-new');
-    add.onclick=()=>openEditor(undefined,add);
+    add.onclick=()=>openEditor('exercise-new',add);
     if (!rows.length) {
       results.innerHTML='<div class="exercise-empty"><h2>No exercises yet</h2><p>Your library is shared across all gyms.</p></div>';
       if (state.returnTo?.id) focus(document.getElementById(state.returnTo.id));
@@ -140,13 +146,16 @@ export function exerciseViews({getStore,frame,navigate,reveal}) {
     if (!row) return detailFrame(state,'<h1>Exercise unavailable</h1>');
     const message=flash?.id===row.id?flash.text:'';
     flash=undefined;
-    const detailPanel=detailFrame(state,`${message?`<p class="exercise-success" role="status">${message}</p>`:''}<div class="exercise-split"><div class="exercise-patch">${bib(row)}<h1 dir="auto">${escape(row.name)}</h1><p>${meta(row)}</p></div><div><h2>Notes &amp; setup</h2><p dir="auto" class="exercise-notes">${escape(row.setup || 'No notes yet.')}</p><button class="exercise-key" id="exercise-edit">Edit exercise</button></div></div>`);
+    const detailPanel=detailFrame(state,`${message?`<p class="exercise-success" role="status">${message}</p>`:''}<div class="exercise-split"><div class="exercise-patch">${bib(row)}<h1 dir="auto" tabindex="-1">${escape(row.name)}</h1><p>${meta(row)}</p></div><div><h2>Notes &amp; setup</h2><p dir="auto" class="exercise-notes">${escape(row.setup || 'No notes yet.')}</p><button class="exercise-key" id="exercise-edit">Edit exercise</button><button class="link exercise-duplicate" id="exercise-copy">Duplicate</button></div></div>`);
     const edit=detailPanel.querySelector('#exercise-edit');
-    edit.onclick=()=>openEditor(row.id,edit);
-    if (state.returnTo?.id===edit.id) {
+    const copy=detailPanel.querySelector('#exercise-copy');
+    edit.onclick=()=>openEditor('exercise-edit',edit,{exerciseId:row.id});
+    copy.onclick=()=>openEditor('exercise-copy',copy,{sourceId:row.id});
+    const target=[edit,copy].find(button=>button.id===state.returnTo?.id);
+    if (target) {
       detailPanel.closest('main').scrollTop=state.returnTo.y ?? 0;
-      focus(edit);
-    }
+      focus(target);
+    } else if (state.originalSteps) focus(detailPanel.querySelector('h1'));
   }
   return {list,detail,editor};
 }

@@ -244,7 +244,7 @@ function closeSheet(focus=sheet,steps=1){
 
 history.scrollRestoration='manual';
 const gymRoutes = ['gyms','gym-editor'];
-const retainedRoute = state => gymRoutes.includes(state?.spottr) || ['exercises','exercise','exercise-new','exercise-edit'].includes(state?.spottr) ||
+const retainedRoute = state => gymRoutes.includes(state?.spottr) || ['exercises','exercise','exercise-new','exercise-edit','exercise-copy'].includes(state?.spottr) ||
   ['history','settings'].includes(state?.spottr) && state.fromPrimary==='exercises';
 if (!retainedRoute(history.state)) history.replaceState({spottr:'home'},'');
 const missingPreference = 'Could not read PR celebrations on this device.';
@@ -316,7 +316,7 @@ async function navigate(){
   }
   if (state?.spottr==='exercises') return library.list(state);
   if (state?.spottr==='exercise') return library.detail(state);
-  if (state?.spottr==='exercise-new' || state?.spottr==='exercise-edit') return library.editor.render(state);
+  if (['exercise-new','exercise-edit','exercise-copy'].includes(state?.spottr)) return library.editor.render(state);
   if (state?.spottr==='gyms') return gyms.list();
   if (state?.spottr==='gym-editor') return gyms.edit(state);
   if (state?.spottr==='history' || state?.spottr==='receipt') {
