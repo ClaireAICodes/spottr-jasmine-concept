@@ -10,9 +10,13 @@ const exerciseUpgrade = process.env.SPOTTR_EXERCISE_UPGRADE === '1';
 assert.ok(!(mediaUpgrade && exerciseUpgrade),'Select only one upgrade mode');
 const base = mediaUpgrade ? '670fb88b75b7db74482f62fed0553671ab3857fe'
   : exerciseUpgrade ? '253cb159f44203ad86542e3703bd964663459fa6' : '3c827f4447a99a00b2ce49193192146ae52d00d3';
-const [oldShell,newShell,oldDb,newDb] = mediaUpgrade ? [15,18,3,4] : exerciseUpgrade ? [9,15,2,3] : [8,9,1,2];
+const probeUnpinned = mediaUpgrade && process.env.SPOTTR_MEDIA_BYPASS_PROBE === '1';
+const redCandidate = '5b901daf4298421765aa847a05762b3e325c7c5e';
+const [oldShell,oldDb,newDb] = mediaUpgrade ? [15,3,4] : exerciseUpgrade ? [9,2,3] : [8,1,2];
 const git = (...args) => execFileSync('git',args,{cwd:resolve(__dirname,'..')});
-const candidate = git('rev-parse',`${process.env.SPOTTR_CANDIDATE || 'HEAD'}^{commit}`).toString().trim();
+const candidate = git('rev-parse',`${process.env.SPOTTR_CANDIDATE || (probeUnpinned ? redCandidate : 'HEAD')}^{commit}`).toString().trim();
+if (probeUnpinned) assert.equal(candidate,redCandidate,'The RED diagnostic must serve its original exact candidate');
+const newShell = Number(git('show',`${candidate}:sw.js`).toString().match(/const cacheName = `\$\{prefix\}(\d+)`/)[1]);
 const scope = '/spottr-jasmine-concept/';
 const prefix = `spottr-s01-shell:${scope}:`;
 const dbName = `spottr-s01:${scope}`;
@@ -74,7 +78,13 @@ const evidence = process.env.SPOTTR_EVIDENCE;
 const shot = (page,name) => evidence && page.screenshot({path:join(evidence,name)});
 const holdLegacy = observer => observer.evaluate(({name,version}) => new Promise((ok,no) => {
   const req = indexedDB.open(name,version);
-  req.onsuccess = () => { window.heldDb = req.result; ok(); };
+  req.onsuccess = () => {
+    window.heldDb = req.result;
+    window.heldUpgrade = new Promise(resolve => {
+      window.heldDb.onversionchange = event => resolve(event.newVersion);
+    });
+    ok();
+  };
   req.onerror = () => no(req.error);
 }),{name:dbName,version:oldDb});
 const tryOldVersion = observer => observer.evaluate(({name,version}) => new Promise(ok => {
@@ -131,6 +141,21 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     const url = origin+scope;
     browser = await chromium.launch({channel:'chrome'});
     console.log(`Chrome ${browser.version()} ${url}: ${base} → ${candidate}`);
+    if (mediaUpgrade && !probeUnpinned) {
+      const freshContext = await browser.newContext();
+      try {
+        served = newTree;
+        const fresh = await freshContext.newPage();
+        assert.equal((await fresh.goto(url)).fromServiceWorker(),false);
+        await fresh.locator('#open').waitFor();
+        assert.equal((await snapshot(fresh)).version,newDb);
+        await control(fresh);
+        console.log('PASS: direct fresh network boot opened DB v4 and installed its first scoped worker.');
+      } finally {
+        await freshContext.close();
+        served = oldTree;
+      }
+    }
     const ctx = await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
     ctx.setDefaultTimeout(15000);
     const errors = [];
@@ -180,10 +205,6 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     const bypass = await newPage();
     await bypass.goto(url);
     await bypass.locator('#open').waitFor();
-    const probeUnpinned = mediaUpgrade && process.env.SPOTTR_MEDIA_BYPASS_PROBE === '1';
-    // v3 app connections close on versionchange. Pin a real v3 connection for
-    // this deliberate bypass fence; separately reproduce unpinned behavior.
-    if (mediaUpgrade && !probeUnpinned) await holdLegacy(observer);
     const cdp = await ctx.newCDPSession(bypass);
     await cdp.send('Network.enable');
     await cdp.send('Network.setBypassServiceWorker',{bypass:true});
@@ -208,11 +229,27 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
       console.log(`REPRO: unpinned network bypass committed DB v${newDb} while v${newShell} waited; worker-served v${oldShell} cannot reopen: ${await failure.innerText()}`);
       return;
     }
-    await bypass.getByRole('alert').filter({hasText:'Close other Spottr tabs'}).waitFor();
+    const handover = bypass.getByRole('alert').filter({hasText:'Close other Spottr tabs'});
+    if (mediaUpgrade) {
+      await handover.or(bypass.locator('#my-gyms')).waitFor();
+      assert.deepEqual(await snapshot(observer),before,'Network bytes must not upgrade DB v3 while the previous worker is active');
+    }
+    await handover.waitFor();
     assert.equal(await bypass.locator('#open').count(),0);
-    assert.deepEqual(await (mediaUpgrade ? snapshot(observer,true) : snapshot(a)),before);
+    if (mediaUpgrade) {
+      await bypass.locator('#notice:focus').waitFor();
+      await shot(bypass,'s03c-bypass-handover.png');
+      await bypass.keyboard.press('Tab');
+      await bypass.locator('#retry-boot:focus').waitFor();
+      await bypass.keyboard.press('Enter');
+      await bypass.locator('#notice:focus').waitFor();
+      await handover.waitFor();
+      assert.equal(await bypass.locator('#open').count(),0);
+      assert.equal(await b.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting),true);
+      assert.deepEqual(await snapshot(observer),before);
+      assert.equal(await tryOldVersion(observer),'opened');
+    } else assert.deepEqual(await snapshot(a),before);
     await bypass.close();
-    if (mediaUpgrade) await observer.evaluate(() => window.heldDb.close());
 
     await ctx.setOffline(true);
     served = null; // No network fallback, including from the worker process.
@@ -223,6 +260,7 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     } else assert.equal(await b.locator('#my-gyms').count(),0);
     await click(b,'open');
     await b.locator('#stop').waitFor();
+    if (mediaUpgrade) await shot(b,'s03c-v15-reopened-while-waiting.png');
     await a.close();
     assert.equal(await b.evaluate(async () => !!(await navigator.serviceWorker.getRegistration()).waiting),true);
     assert.deepEqual(await snapshot(b),before);
@@ -234,6 +272,10 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     const next = await newPage();
     assert.equal((await next.goto(url)).fromServiceWorker(),true);
     await next.getByRole('alert').filter({hasText:'Close other Spottr tabs'}).waitFor();
+    if (mediaUpgrade) {
+      await observer.waitForFunction(async () => await window.heldUpgrade === 4);
+      assert.deepEqual(await snapshot(observer,true),before);
+    }
     await next.locator('#notice:focus').waitFor();
     await shot(next,mediaUpgrade ? 's03c-upgrade-blocked.png' : exerciseUpgrade ? 's03b-upgrade-blocked.png' : 's03a-upgrade-blocked.png');
     assert.equal(await next.evaluate(() => navigator.onLine),false);
@@ -248,7 +290,7 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     await next.locator('#my-gyms').waitFor();
     assert.equal(await observer.evaluate(async key => (await (await caches.open(key)).match('/sentinel')).text(),unrelated),'retained');
     assert.deepEqual(await keys(observer),[prefix+newShell,unrelated]);
-    console.log(`PASS: v${oldShell} last-client wait and offline reload; bypass fence${mediaUpgrade?' with held DB connection':''}; real IDB blocked recovery; exact prior data preserved; unrelated cache retained.`);
+    console.log(`PASS: v${oldShell} last-client wait and offline reload; bypass fence${mediaUpgrade?' and Retry without a held DB connection':''}; real IDB blocked recovery; exact prior data preserved; unrelated cache retained.`);
 
     await click(next,'settings');
     await next.locator('#pr-celebrations[aria-checked=false]').waitFor();

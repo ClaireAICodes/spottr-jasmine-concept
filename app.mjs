@@ -764,14 +764,42 @@ for (const event of ['online','offline']) addEventListener(event, () => {
   for (const badge of document.querySelectorAll('[data-online-label]')) badge.textContent = badge.dataset.onlineLabel + offline();
 });
 
+async function requireDatabaseHandover() {
+  if (!('serviceWorker' in navigator)) return;
+  const scope = new URL('.', import.meta.url).href;
+  const registration = await navigator.serviceWorker.getRegistration(scope);
+  if (registration?.scope !== scope) return; // No prior worker in this app's scope.
+
+  // A network reload can have no controller even while the old worker still
+  // controls other tabs. Ask the active worker, not the controller, waiting
+  // worker, or cache list, for positive evidence of DB v4 compatibility.
+  const active = registration.active;
+  if (active?.state !== 'activated') throw new DatabaseUpgradeBlocked();
+  const channel = new MessageChannel();
+  let timer;
+  try {
+    const version = await new Promise(resolve => {
+      timer = setTimeout(resolve, 2000);
+      channel.port1.onmessage = ({data}) => resolve(data);
+      active.postMessage('spottr:database-version', [channel.port2]);
+    });
+    if (version === 4 && registration.active === active && active.state === 'activated') return;
+  } catch { /* A worker disappearing or refusing the request is not permission. */ }
+  finally {
+    clearTimeout(timer);
+    channel.port1.close();
+    channel.port2.close();
+  }
+  throw new DatabaseUpgradeBlocked();
+}
+
 async function boot() {
   lock(true);
   try {
-    // A cache-bypassing refresh can run new code before the old worker loses
-    // its clients. Do not open v3 until scoped older shells are retired.
-    const prefix = `spottr-s01-shell:${new URL('.', import.meta.url).pathname}:`;
-    if (!store && 'caches' in window && (await caches.keys()).some(key => key===prefix+'8' || key===prefix+'9')) throw new DatabaseUpgradeBlocked();
-    store ??= await openWorkoutStore();
+    if (!store) {
+      await requireDatabaseHandover();
+      store = await openWorkoutStore();
+    }
     if (mediaViewer.interceptBack()) return;
     if (retainedRoute(history.state)) {
       lock(false);
@@ -789,7 +817,9 @@ async function boot() {
     revealRecovery($('#notice'));
   } finally { lock(false); }
 }
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline shell unavailable',error));
-}
-boot();
+// Inspect the incumbent before creating a registration on a fresh visit.
+boot().then(() => {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(error => console.warn('Offline shell unavailable',error));
+  }
+});

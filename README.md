@@ -14,7 +14,7 @@ Supported uploads are JPEG and still PNG photos, and short **silent VP8-only Web
 
 The existing workout supports Start/Resume, a reorderable set queue, skip controls, Confirm and Rest, and explicit Finish & save. Template order/target changes require separate consent; they never rewrite History. Settings’ PR celebrations switch affects live feedback, not the recorded PR facts. The session, draft, Rest clock, settings and History persist locally.
 
-## S03b shell v15 / DB v3 → S03c shell v18 / DB v4
+## S03b shell v15 / DB v3 → S03c shell v19 / DB v4
 
 An online visit can install the new shell while v15 still serves its controlled tabs. Close all old Spottr tabs and app windows, then reopen normally. If database opening is blocked, close the other Spottr tabs and choose **Try again**. If the old shell is still waiting, close this tab too and reopen. Do not clear browser data to force the update.
 
@@ -40,6 +40,6 @@ SPOTTR_LOCAL_VIEWER_ONLY=1 node tests/browser.cjs
 SPOTTR_READY_MEDIA_ONLY=1 node tests/browser.cjs
 ```
 
-Allow several minutes for the full Chrome suite. `SPOTTR_MEDIA_UPGRADE=1` serves raw Git blobs from exact S03b commit `670fb88b75b7db74482f62fed0553671ab3857fe` and committed `HEAD` (or `SPOTTR_CANDIDATE`) at one disposable loopback origin and subpath. It verifies last-client waiting, a network bypass with a held legacy DB connection, blocked Retry after the worker handover, preserved v3 rows and unrelated cache, offline cold reopens, media added through the real picker, copy/unlink isolation, frozen photo and clip playback, and rejection of v3 opens after v4. The offline leg disables both browser networking and origin responses. `SPOTTR_MEDIA_BYPASS_PROBE=1` instead runs the unpinned defect reproduction; a `REPRO` receipt confirms the defect, not a passing upgrade. Historical v9→v15 and v8→v9 modes remain available with their original committed targets. For changes to cached assets, update the scoped worker cache version.
+Allow several minutes for the full Chrome suite. `SPOTTR_MEDIA_UPGRADE=1` serves raw Git blobs from exact S03b commit `670fb88b75b7db74482f62fed0553671ab3857fe` and committed `HEAD` (or `SPOTTR_CANDIDATE`) at one disposable loopback origin and subpath. It asserts direct fresh boot and an unpinned network bypass: DB v3 must remain unchanged on boot and Retry while the old worker is active, and the old shell must still reopen offline. After activation it holds a real legacy DB connection to assert blocked Retry, then checks preserved rows and unrelated cache, offline cold reopens, media added through the real picker, copy/unlink isolation, frozen photo and clip playback, and rejection of v3 opens after v4. The offline leg disables both browser networking and origin responses. `SPOTTR_MEDIA_BYPASS_PROBE=1` instead pins the defective v18 commit `5b901daf4298421765aa847a05762b3e325c7c5e`; a `REPRO` receipt confirms the original defect, not a passing upgrade. Historical v9→v15 and v8→v9 modes remain available with their original committed targets. For changes to cached assets, update the scoped worker cache version. Keep the worker's database-version reply aligned with the schema its cached app opens.
 
 The prototype uses original local illustrations. No reuse license is granted by this repository.
