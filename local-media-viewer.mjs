@@ -17,6 +17,7 @@ export function localMediaViewer() {
       const target = session.invoker.isConnected ? session.invoker : session.fallback;
       if (target?.isConnected) target.focus({preventScroll:true});
       session.restoreScroll();
+      if (target===session.fallback && target?.isConnected) target.scrollIntoView({block:'nearest',behavior:'instant'});
     }
   }
 
@@ -50,7 +51,7 @@ export function localMediaViewer() {
     dialog.setAttribute('aria-labelledby','local-media-title');
     dialog.innerHTML = `<div class="local-media-head"><button type="button" class="link" autofocus>Close</button><h2 id="local-media-title">Setup frame</h2></div>
       <p class="local-media-position" role="status"></p><div class="local-media-stage" aria-busy="true"></div>
-      <div class="local-media-pagination"><button type="button">Previous</button><button type="button">Next</button></div>`;
+      <div class="local-media-pagination"><button type="button">Previous</button><button type="button">Next</button></div><span class="sr" tabindex="0" data-tab-end></span>`;
     const [close,previous,next] = dialog.querySelectorAll('button');
     const stage = dialog.querySelector('.local-media-stage');
     const position = dialog.querySelector('.local-media-position');
@@ -131,8 +132,9 @@ export function localMediaViewer() {
     previous.onclick = () => select(index-1);
     next.onclick = () => select(index+1);
     dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();},listen);
+    dialog.querySelector('[data-tab-end]').addEventListener('focus',()=>close.focus(),listen);
     dialog.addEventListener('keydown',event=>{
-      if (event.key==='Escape') {event.preventDefault();event.stopPropagation();dismiss();return;}
+      if (event.key==='Escape' && !document.fullscreenElement) {event.preventDefault();event.stopPropagation();dismiss();return;}
       if (event.key!=='Tab') return;
       const last = [...dialog.querySelectorAll('button:enabled,video[controls]')].at(-1);
       if (last===close || (event.shiftKey?document.activeElement===close:document.activeElement===last && last.tagName!=='VIDEO')) {
@@ -141,7 +143,10 @@ export function localMediaViewer() {
       }
     },listen);
     document.addEventListener('visibilitychange',()=>{if (document.hidden && media instanceof HTMLVideoElement) media.pause();},listen);
-    window.addEventListener('pagehide',()=>{dispose();},listen);
+    window.addEventListener('pagehide',()=>{
+      dispose();
+      window.addEventListener('pageshow',event=>{if (event.persisted && history.state?.[marker]) history.back();},{once:true});
+    },listen);
     history.replaceState(parent,'');
     history.pushState({...parent,[marker]:true},'');
     document.body.append(dialog);

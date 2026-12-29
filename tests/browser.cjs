@@ -92,6 +92,7 @@ async function finishLineup(page) {
     if (process.env.SPOTTR_SNAPSHOT_ONLY === '1') return await exerciseSnapshots({browser,url,abortNext,blockWrites});
     if (process.env.SPOTTR_EXERCISE_COPY_ONLY === '1') return await require('./exercise-copy-browser.cjs').exerciseCopy({browser,url,abortNext});
     if (process.env.SPOTTR_EXERCISE_EDITOR_ONLY === '1') return await require('./exercise-editor-browser.cjs').exerciseEditor({browser,url,abortNext});
+    if (process.env.SPOTTR_LOCAL_VIEWER_ONLY === '1') return await require('./local-media-viewer-browser.cjs').exerciseViewer({browser,url,blockWrites,evidence,denyOrigin:value=>{originDenied=value;}});
     if (process.env.SPOTTR_EXERCISE_MEDIA_ONLY === '1') return await require('./exercise-media-editor-browser.cjs').exerciseMediaEditor({browser,url,abortNext,denyOrigin:value=>{originDenied=value;}});
     if (process.env.SPOTTR_EXERCISE_UI_ONLY === '1') return await exerciseLibraryUI({browser,url,blockWrites});
     if (process.env.SPOTTR_EXERCISE_ONLY === '1') return await exerciseLibrary({browser,url,abortNext});

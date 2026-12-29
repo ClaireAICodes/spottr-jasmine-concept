@@ -132,11 +132,16 @@ body.with-primary-rail, body:has(> main > .exercise-screen) {
 .exercise-setup-frames h2 {display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
 .exercise-setup-strip {display:grid;grid-template-columns:repeat(5,minmax(44px,1fr));gap:4px;margin-top:10px;}
 .exercise-setup-strip button {position:relative;isolation:isolate;min-height:52px;padding:3px;border:1px solid var(--ink);border-radius:9px;background:#edf2ff;overflow:hidden;}
-.exercise-setup-strip button:has(img) span {background:var(--ink);color:white;border-radius:5px;padding:2px 3px;}
-.exercise-setup-strip img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;}
+.exercise-setup-strip button:has(img,canvas) span {background:var(--ink);color:white;border-radius:5px;padding:2px 3px;}
+.exercise-setup-strip :is(img,canvas) {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1;}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .exercise-setup-strip :is(img,canvas) {transition:transform .16s ease-out;}
+  .exercise-setup-strip button:hover :is(img,canvas) {transform:scale(1.08);}
+}
 .exercise-setup-strip small {font-size:12px;color:inherit;margin:0;}
 .exercise-setup-strip span {display:inline-block;}
 @media(max-width:260px) {.exercise-setup-strip {grid-template-columns:repeat(auto-fit,minmax(44px,1fr));}}
+html:has(.local-media-viewer[open]) {overflow:hidden;}
 .local-media-viewer {
   width:min(720px,calc(100% - 24px));max-width:none;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overflow:auto;overscroll-behavior:contain;padding:12px;background:white;color:var(--ink);border:2px solid;border-radius:18px;box-shadow:0 4px var(--ink);

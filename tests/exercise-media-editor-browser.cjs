@@ -154,9 +154,15 @@ async function exerciseMediaEditor({browser,url,abortNext,denyOrigin}) {
     assert.equal(await name.inputValue(),'Fixture press');
     await upload({name:'camera.mov',mimeType:'video/quicktime',buffer:Buffer.from('not supported')});
     await phase(/can’t compress that file/).waitFor();
+    const draftUrls=await page.evaluate(()=>[...window.liveMediaUrls]);
+    assert.equal(draftUrls.length,2);
     await button('Retry save').click();
     await heading('Fixture press').waitFor();
-    assert.equal(await page.evaluate(()=>window.liveMediaUrls.size),0);
+    // Detail now owns a fresh clip poster URL; no draft URL may survive.
+    const committedPoster=page.getByRole('region',{name:/Setup frames/}).locator('img');
+    await committedPoster.waitFor();
+    assert.deepEqual(await page.evaluate(()=>[...window.liveMediaUrls]),[await committedPoster.getAttribute('src')]);
+    assert.ok(!(await page.evaluate(urls=>urls.some(url=>window.liveMediaUrls.has(url)),draftUrls)));
     const [original]=await store('readExercises');
     assert.deepEqual(original.media.map(item=>item.key),keys);
     assert.deepEqual(original.media.map(item=>item.kind),['photo','video']);
