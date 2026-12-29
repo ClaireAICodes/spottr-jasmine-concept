@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 
-async function exerciseRecovery({browser,url,abortNext,blockWrites}, scenario) {
-  assert.ok(['home','dirty','save','save-no-forward'].includes(scenario),`Unknown recovery scenario: ${scenario}`);
+async function exerciseRecovery({browser,url,abortNext,blockWrites,evidence}, scenario) {
+  assert.ok(['home','dirty','dirty-deep','dirty-no-forward','save','save-no-forward'].includes(scenario),`Unknown recovery scenario: ${scenario}`);
   const context=await browser.newContext({viewport:{width:320,height:568},isMobile:true,hasTouch:true});
   try {
     const page=await context.newPage();
@@ -14,8 +14,18 @@ async function exerciseRecovery({browser,url,abortNext,blockWrites}, scenario) {
     await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
     await page.waitForFunction(()=>navigator.serviceWorker.controller);
     await context.setOffline(true);
-    await page.reload();
+    assert.equal((await page.reload()).fromServiceWorker(),true);
     await button('Start workout →').waitFor();
+    const initialLength=await page.evaluate(()=>history.length);
+    if (scenario==='dirty-deep') {
+      for (let i=0;i<3;i++) {
+        await button('Exercises').click();
+        await button('＋ New exercise').waitFor();
+        await button('Settings').click();
+        await button('History').click();
+        await heading('History').waitFor();
+      }
+    }
     await button('Exercises').click();
     await button('＋ New exercise').waitFor();
     try {
@@ -36,16 +46,43 @@ async function exerciseRecovery({browser,url,abortNext,blockWrites}, scenario) {
         await button('＋ New exercise').click();
         const name=page.getByLabel('Exercise name');
         await name.fill('Traversal press');
-        if (scenario==='dirty') {
-          for (const decision of ['Keep editing','Discard changes']) {
-            await page.evaluate(()=>history.go(-2));
-            await button(decision).waitFor();
-            assert.equal(await name.inputValue(),'Traversal press');
-            assert.equal(await page.evaluate(()=>history.state.spottr),'exercise-new');
-            await button(decision).click();
-          }
+        if (scenario.startsWith('dirty')) {
+          const category=page.locator('#exercise-category'), setup=page.locator('#exercise-setup');
+          await category.fill('Strength');
+          await setup.fill('Seat 8\nNeutral grip');
+          await setup.focus();
+          const original=await page.evaluate(()=>({key:history.state.editorKey,url:location.href,length:history.length}));
+          const distance=scenario==='dirty-deep'?11:2;
+          assert.equal(original.length-initialLength,distance);
+          await page.evaluate(({distance,drop})=>{
+            window.backLandings=[];
+            addEventListener('popstate',event=>window.backLandings.push(event.state?.spottr));
+            if (drop) history.forward=()=>{window.droppedForward=(window.droppedForward??0)+1;};
+            history.go(-distance);
+          },{distance,drop:scenario==='dirty-no-forward'});
+          const keep=button('Keep editing');
+          await keep.waitFor();
+          assert.equal(await page.evaluate(()=>window.backLandings[0]),'home');
+          if (scenario==='dirty-no-forward') assert.ok(await page.evaluate(()=>window.droppedForward>0));
+          assert.deepEqual(await page.evaluate(()=>[history.state.spottr,history.state.editorKey,location.href]),['exercise-new',original.key,original.url]);
+          await heading('New exercise').waitFor();
+          assert.equal(await keep.evaluate(el=>el===document.activeElement),true);
+          if (evidence) await page.screenshot({path:`${evidence}/${scenario}-confirm.png`});
+          await page.keyboard.press('Escape');
+          await page.locator('#exercise-setup:focus').waitFor();
+          assert.deepEqual(await Promise.all([name.inputValue(),category.inputValue(),setup.inputValue()]),['Traversal press','Strength','Seat 8\nNeutral grip']);
+          if (evidence) await page.screenshot({path:`${evidence}/${scenario}-kept.png`});
+          await page.evaluate(()=>history.back());
+          await keep.waitFor();
+          await page.keyboard.press('Tab');
+          assert.equal(await button('Discard changes').evaluate(el=>el===document.activeElement),true);
+          await page.keyboard.press('Enter');
           await heading('Exercises').waitFor();
           await heading('No exercises yet').waitFor();
+          await page.locator('#exercise-new:focus').waitFor();
+          await page.goForward();
+          await name.waitFor();
+          assert.deepEqual(await Promise.all([name.inputValue(),category.inputValue(),setup.inputValue()]),['','','']);
         } else {
           await blockWrites(page,'exercises');
           await page.evaluate(()=>{
