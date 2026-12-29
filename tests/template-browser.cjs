@@ -44,7 +44,7 @@ async function load(page,url) {
 async function finish(page,count) {
   const {click,heading} = views(page);
   for (let i=0;i<count;i++) {await click('skip');await click('omit');}
-  await heading('Finish workout?');await click('finish');await heading('Nice work!');
+  await heading('Finish workout?');await click('finish');await heading('Workout saved');
 }
 async function fit(page) {
   assert.deepEqual(await page.evaluate(()=>[document.documentElement.scrollWidth>innerWidth,
@@ -133,17 +133,18 @@ async function decisions({browser,url,evidence,abortNext},choice) {
     assert.equal(await $('.award').evaluate(el=>getComputedStyle(el).animationName),'none');
     await click('stop');await heading('Chest press');assert.match(await text('.load'),/80 kg × 8 reps/);
     await finish(page,4);
+    await $('.closeout-review summary').click();
     assert.deepEqual(await $('.logged-actual').allTextContents(),['85 kg × 8 reps']);
-    assert.match(await text('.result .row:first-child >> nth=0'),/Plan: 75 kg × 8 reps/);
-    await click('history');await $('summary').click();
-    const history = await $('.record').innerText();
+    assert.match(await text('.closeout-occurrence tbody tr:first-child td >> nth=0'),/75 kg × 8 reps\s*Adjusted/);
+    await click('history');await $('.closeout-entry[open] summary').waitFor();
+    const history = await $('.closeout-spread').innerText();
     await click('home');
     const expected = acceptRest?85:acceptReady?75:80;
     assert.match(await text('.days'),new RegExp(`${expected} kg × 8 reps`));
     await click('open');await heading('Chest press');assert.match(await text('.load'),new RegExp(`${expected} kg × 8 reps`));
     await click('queue');assert.match(await button('Chest press · Set 2, Remaining, 80 kg × 8').innerText(),/Remaining/);
     await click('back');await click('home');await click('history');await $('summary').click();
-    assert.equal(await $('.record').innerText(),history);assert.deepEqual(errors,[]);
+    assert.equal(await $('.closeout-spread').innerText(),history);assert.deepEqual(errors,[]);
     assert.deepEqual(recovery.filter(({expected,actual,visible,outlined})=>expected!==actual||!visible||!outlined),[],
       'Failed writes must focus the visible inline alert, then Tab to visible recovery controls');
     console.log(`offline override → ${choice}; reopen, fresh slot targets and immutable History PASS`);
@@ -205,7 +206,7 @@ async function orderAndRepeats({browser,url,evidence}) {
     await click('queue');await button('Move Chest press down').first().click();
     await click('review');await heading('Save this order?');
     await click('stop');await finish(p,4); // the second order proposal was not copied
-    await click('history');await $('summary').click();assert.deepEqual(await $('.logged-actual').allTextContents(),['65 kg × 7 reps']);
+    await click('history');await $('.closeout-entry[open] summary').waitFor();assert.deepEqual(await $('.logged-actual').allTextContents(),['65 kg × 7 reps']);
     await click('home');assert.match(await text('.days'),/65 kg × 7 reps/);
     await click('open');await heading('Chest press');assert.match(await text('.load'),/65 kg × 7 reps/);
     await click('queue');assert.equal(await button('Chest press · Set 1, Remaining, 80 kg × 8').count(),1);
@@ -235,7 +236,7 @@ async function conflicts({browser,url,evidence}) {
       }
       await fit(b);if (kind==='changed') await shot(b,evidence,'short-source-conflict');
       await y.click('stop');await finish(b,4);
-      await y.click('history');await y.$('summary').click();assert.deepEqual(await y.$('.logged-actual').allTextContents(),['85 kg × 8 reps']);
+      await y.click('history');await y.$('.closeout-entry[open] summary').waitFor();assert.deepEqual(await y.$('.logged-actual').allTextContents(),['85 kg × 8 reps']);
       await y.click('home');assert.match(await y.text('.days'),kind==='changed'?/82 kg × 8 reps/:/80 kg × 8 reps/);
       console.log(`${kind} rejects stale consent; saved actual remains immutable PASS`);
     } finally {await ctx.close();}

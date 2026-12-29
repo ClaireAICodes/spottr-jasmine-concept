@@ -81,12 +81,12 @@ async function lineup({browser,url,evidence}) {
     await heading('Finish workout?');
     await click('queue');await heading('Set queue');assert.match(await $('li').last().innerText(),/Incomplete · 1\/3 logged/);
     await spot('Chest press · Set 2').click();await heading('Chest press');await click('pass');await heading('Finish workout?');
-    await click('finish');await heading('Nice work!');
+    await click('finish');await heading('Workout saved');
     await p.reload();await click('open');await heading('Chest press');await click('queue');assert.deepEqual(await order(),templateOrder);
     await click('back');await click('home');await click('history'); await $('summary').click();
-    assert.deepEqual(await $('.record h2').allTextContents(),['Seated row','Lat pulldown','Cable curl','Chest press']);
-    assert.deepEqual(await $('.record .result strong').allTextContents(),['Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','75 kg × 10 reps']);
-    assert.match(await $('.record').innerText(),/1 set logged · 9 skipped/);
+    assert.deepEqual((await $('.closeout-occurrence h3').allTextContents()).map(s=>s.replace(/^\d+ /,'')),['Seated row','Lat pulldown','Cable curl','Chest press']);
+    assert.deepEqual(await $('.closeout-occurrence td strong').allTextContents(),['Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','Skipped','75 kg × 10 reps']);
+    assert.match(await $('.closeout-spread').innerText(),/1 set logged · 9 skipped/);
     await shot(p,evidence,'frozen-history');assert.deepEqual(errors,[]);
     console.log('offline lineup, keyboard and short rest, wrap/return, and frozen history PASS');
   } finally {await ctx.close();}
@@ -164,7 +164,7 @@ async function storedFixtures({browser,url}) {
         await click('start');await click('end');await $('#kg').fill('82.5');await $('#reps').fill('9');await click('commit');
         await heading('Rest');assert.equal(await $('.award').count(),0);await click('stop');
       }
-      await heading('Finish workout?');await click('finish');await heading('Nice work!');await p.reload();await click('history');await $('summary').click();
+      await heading('Finish workout?');await click('finish');await heading('Workout saved');await p.reload();await click('history');await $('summary').click();
       assert.deepEqual(await $('.logged-actual').allTextContents(),kind==='legacy'?['83 kg × 9 reps']:['82.5 kg × 9 reps','82.5 kg × 9 reps']);
       console.log(`${kind} persisted session, actuals and records PASS`);
     } finally {await ctx.close();}

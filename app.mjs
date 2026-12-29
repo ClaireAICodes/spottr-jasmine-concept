@@ -1,13 +1,17 @@
-import {demo, orderedExercises, plannedSet, savedSetId, validate} from './workout.mjs';
+import {demo, plannedSet, savedSetId, validate} from './workout.mjs';
 import {openWorkoutStore} from './save.mjs';
 import {escape, label, strips} from './queue.mjs';
 import {templateOffer, usableTemplate} from './template.mjs';
 import {copyConflict, orderReview, receipt, scopeNote, target, targetSlip} from './template-view.mjs';
 
+import {summarize} from './summary.mjs';
+import {entry, ledger, metadata, score} from './closeout.mjs';
+
 const $ = selector => document.querySelector(selector);
 const shortFloor = matchMedia('(max-height:650px)');
 let store, c, future, log = [], busy = false;
 let copyWrite, presented, editSlot, freshReceipt=false;
+let uncertainFinish;
 let draftWrites = Promise.resolve();
 let sheet, feedback='', pendingNavigation=false, returnFocus, closingSheet=false;
 const plan = () => plannedSet(c);
@@ -40,11 +44,11 @@ function revealRecovery(alert) {
   alert.focus({preventScroll:true});
   alert.scrollIntoView({block:'center',behavior:'instant'});
 }
-function frame(body,floor=true,id='',subview){
+function frame(body,floor=true,id='',subview,viewClass=''){
   sheet = subview;
   presented = undefined;
-  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home','↙ Home','link')}<strong class="lab">Upper body</strong>${badge('Demo')}</div>`;
-  $('main').innerHTML=`<section id="${id}" class="${sheet==='queue'?'sheet':sheet==='review'?'floor template-review':floor?'floor':''}"><div class="wrap">${id?'':head}${body}</div></section>`;
+  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home','↙ Home','link')}${floor?'<strong class="lab">Upper body</strong>':''}${badge('Demo')}</div>`;
+  $('main').innerHTML=`<section id="${id}" class="${sheet==='queue'?'sheet':sheet==='review'?'floor template-review':floor?'floor':''} ${viewClass}"><div class="wrap">${id?'':head}${body}</div></section>`;
   const h=$('h1');h.tabIndex=-1;h.focus({preventScroll:true});scrollTo(0,0);document.title=h.innerText+' · Spottr';tick();
 }
 const offline=()=> !navigator.onLine?' · Offline':'';
@@ -55,7 +59,7 @@ function home(){
   frame(`<div class="flex"><b class="brand">spottr<span>.</span></b>${badge('Fictional demo')}</div>
   <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':`${escape(first?.exercise ?? demo.exercise)}<br>Set 1 of ${first?.slots.length ?? 3}`}</div></div>${button('open',(c?'Resume':'Start')+' workout →')}</div>
   <div class="days"><h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):target(first?.slots[0] ?? demo)} · On this device</p></div>
-  <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?entry(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home');
+  <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home');
 }
 function input(id,label,mode){return `<div><label for="${id}"><span class="lab">${label}</span><input id="${id}" inputmode="${mode}" autocomplete="off" aria-describedby="notice"></label><div class="steps">${[-1,1].map(n=>`<button class="alt" data-field="${id}" data-step="${n}" aria-label="${n<0?'Decrease':'Increase'} ${id} by ${id==='kg'?'2.5':'1'}">${n<0?'−':'+'}</button>`).join('')}</div></div>`;}
 function fillTargetSlip() {
@@ -94,23 +98,52 @@ function floor(fresh=false,reconciled=false){
       frame(`<h1>Rest</h1>${clock('Elapsed · No auto-stop')}<p>${c.lineup?escape(label(last))+'<br>':escape(last.exercise)+' · '}${actual(r)}${reconciled?'':' saved'}</p>${!reconciled&&title(r)?`<div class="card gold"><div class="award" ${fresh?'':'style="animation:none"'}>${trophy}${title(r)}</div>${r.weight?`<div class="row"><span>Weight PR · ${r.kg} kg<small>Previous best ${r.best.kg} kg</small></span></div>`:''}${r.volume?`<div class="row"><span>Set volume PR · ${r.total} kg<small>${r.kg} × ${r.reps} · Previous best ${r.best.total} kg</small></span></div>`:''}</div>`:''}${c.lineup?`<h2>${p?'Next: '+escape(label(p)):'Ready to finish'}</h2>`:''}${issue}${c.lineup?`<div class="rest-actions">${button('stop','Stop rest')}${queueButton()}</div>`:`${button('stop','Stop rest')}<p>All sets logged · Finish when ready</p>`}<div id="target-copy"></div>`);
       if (!reconciled) fillTargetSlip();return;
     }
-    case 'finish':return frame(`<h1>Finish workout?</h1>${note}${record(c,reconciled)}${issue}${queueButton()}${button('finish','Finish & save')}`);
+    case 'finish':return finishView(note);
   }
 }
-function record(session,quiet=false){
-  const rows = session.lineup ? orderedExercises(session) : [{exercise:session.plan.exercise,slots:[{id:session.setId,number:1}]}];
-  const results = Object.values(session.results ?? {});
-  const skipped = Object.values(session.marks ?? {}).filter(mark=>mark==='skipped').length;
-  const volumeUnits = results.reduce((sum,r)=>sum+Math.round(r.total*100),0);
-  const awards = r => !quiet&&title(r)?`<div class="row">${trophy}${r.weight&&r.volume?'Weight + set volume PRs':title(r)}</div>`:'';
-  return `<p>${escape(session.plan.name)} · ${escape(session.plan.gym)}<br>${date(session.start)}</p><div class="card gold"><strong class="lab">${session.end?duration(session.end-session.start)+' · ':''}Total volume</strong><b class="totals">${volumeUnits/100} kg</b><p>${rows.length} exercise${rows.length===1?'':'s'} · ${results.length} set${results.length===1?'':'s'} logged · ${skipped} skipped</p>${session.lineup?'':results.map(awards).join('')}</div>${rows.map(row=>`<h2>${escape(row.exercise)}</h2><div class="card result">${row.slots.map(slot=>{
-    const r = session.results?.[slot.id];
-    const adjusted = session.overrides?.[slot.id];
-    return `<div class="row"><span>Set ${slot.number}${adjusted?`<small>Plan: ${target(adjusted)}</small>`:''}</span><strong${r?' class="logged-actual"':''}>${r?actual(r):'Skipped'}</strong></div>${r&&session.lineup?awards(r):''}`;
-  }).join('')}</div>`).join('')}`;
+const cannotRead = 'Could not load this workout. Try again.';
+const retryRead = button('retry-history','Retry read','link');
+function finishView(note) {
+  const vm = summarize(c);
+  const ready = vm.status==='ready';
+  frame(`<h1>Finish workout?</h1>${note}${ready?metadata(vm)+score(vm,duration):''}${queueButton()}${issue}${ready?
+    button('finish','Finish & save')+`<details class="closeout-review"><summary>Review sets</summary>${ledger(vm)}</details>`:
+    vm.status==='pending'?'<p>Return to Set queue to resolve remaining sets.</p>':retryRead}`,true,'',undefined,'closeout');
+  if (vm.status==='invalid') alertUser(cannotRead);
 }
-function entry(r,open=false){return `<details${open?' open':''}><summary><span>${escape(r.plan.name)} · ${escape(r.plan.gym)}<small>${date(r.start)}</small></span></summary><div class="record">${record(r,open)}</div></details>`;}
-function historyView(saved){frame(`<h1>History</h1>${saved?entry(saved,true):log.map(r=>entry(r)).join('')||'<p>No finished workouts yet.</p>'}${issue}`,false);}
+function archived(session, options) {
+  return entry(session,summarize(session),duration,options);
+}
+function historyView(selected,quiet=false,error=false) {
+  const found = selected && log.some(row=>row.id===selected);
+  frame(`<h1>History</h1>${issue}${error || selected&&!found?retryRead:log.map(row=>archived(row,{open:row.id===selected,quiet})).join('')||'<p>No finished workouts yet.</p>'}`,
+    false,'',undefined,'closeout archive');
+  if (error || selected&&!found) {alertUser(cannotRead);return revealRecovery($('#notice'));}
+  if (found && !quiet) {
+    const row = $('details[open] summary');
+    row?.focus({preventScroll:true});
+    row?.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
+}
+function receiptView(session,fresh=false) {
+  const vm = summarize(session);
+  if (vm.status!=='ready' || vm.durationMs===null) {
+    frame(`<h1>Workout unavailable</h1>${issue}${retryRead}`,false,'',undefined,'closeout');
+    alertUser(cannotRead);return revealRecovery($('#notice'));
+  }
+  frame(`<h1>Workout saved</h1>${metadata(vm)}${score(vm,duration,{fresh,receipt:true})}${issue}${button('history','View saved history →')}
+    <details class="closeout-review"><summary>Review sets</summary>${ledger(vm)}</details>`,false,'',undefined,'closeout');
+}
+function showReceipt(session,fresh=false) {
+  history.replaceState({spottr:'receipt',session:session.id},'');
+  receiptView(session,fresh);
+  $('#status').textContent='Workout saved to History.';
+}
+function showReconciledHistory(session) {
+  history.replaceState({spottr:'history',session:session.id,quiet:true},'');
+  // This read follows the exact reconciled set read; never replay feedback.
+  return navigate();
+}
 
 const canQueue = () => c?.lineup && ['ready','rest','finish'].includes(c.phase);
 function restDock(p) {
@@ -165,7 +198,20 @@ async function navigate(){
   const focus = returnFocus ?? (state?.spottr==='floor' || state?.spottr==='queue' && sheet==='review' ? sheet : undefined);
   returnFocus = undefined;
   closingSheet = false;
-  if (state?.spottr==='home' || !state?.session) return advance('home');
+  if (state?.spottr==='history' || state?.spottr==='receipt') {
+    lock(true);
+    try {
+      if (state.spottr==='history') {
+        ({current:c,history:log,template:future}=await store.read());
+        historyView(state.session,state.quiet);
+      } else receiptView((await store.readWorkout(state.session)).session);
+    } catch {
+      if (state.spottr==='history') historyView(state.session,state.quiet,true);
+      else receiptView();
+    } finally { lock(false); }
+    return;
+  }
+  if (state?.spottr==='home' || !state?.session) return advance('home',state?.fromHistory);
   lock(true);
   try {
     await draftWrites;
@@ -174,6 +220,7 @@ async function navigate(){
       history.replaceState({spottr:'home'},'');
       return home();
     }
+    if (uncertainFinish && c?.id===uncertainFinish.id && c.phase==='finish') return reconcileFinish(uncertainFinish);
     if (canQueue() && (['queue','review'].includes(state.spottr) || ['skip','adjust'].includes(state.spottr) && c.phase==='ready')) renderSheet(state.spottr);
     else floor();
     if (focus && focus!=='heading') $('#'+focus)?.focus();
@@ -300,20 +347,33 @@ async function continueSaved() {
   }
   c = session;
   lock(false);
-  if (c.phase === 'completed') historyView(c);
+  if (c.phase === 'completed') return showReconciledHistory(c);
   else floor(false,true);
 }
 
-async function advance(action) {
+async function advance(action,restore) {
+  if (action==='history') {
+    const state = history.state;
+    if (state?.spottr==='home') history.replaceState({...state,fromHistory:{y:scrollY}},'');
+    history.pushState({spottr:'history',session:state?.spottr==='receipt'?state.session:undefined,fromHome:state?.spottr==='home'},'');
+    return navigate();
+  }
+  if (action==='home' && history.state?.fromHome && !restore) return history.back();
   lock(true);
   try {
     await draftWrites;
     await copyWrite;
-    if (action === 'home' || action === 'history' || action === 'open') {
+    if (action === 'home' || action === 'open') {
       if (action === 'home' && c?.phase === 'confirm' && $('#commit')) await store.change(c,'draft',c.draft);
       ({current:c,history:log,template:future} = await store.read());
-      if (action === 'home') {history.replaceState({spottr:'home'},'');return home();}
-      if (action === 'history') return historyView();
+      if (action === 'home') {
+        history.replaceState({spottr:'home'},'');home();
+        if (restore) {
+          lock(false);
+          $('#history').focus({preventScroll:true});scrollTo(0,restore.y);
+        }
+        return;
+      }
       c ??= await store.start();
       history.pushState({spottr:'floor',session:c.id},'');
     } else {
@@ -433,10 +493,48 @@ function edit(){
   });
 }
 
+function finishRecovery(message,retry) {
+  alertUser(message);
+  const control = $('#finish') ?? $('#finish-read');
+  control.id = retry ? 'finish' : 'finish-read';
+  control.textContent = retry ? 'Retry finish' : 'Retry read';
+  revealRecovery($('#notice'));
+}
+
+async function reconcileFinish(expected) {
+  let exact;
+  try { exact = await store.readWorkout(expected.id); }
+  catch {
+    uncertainFinish = expected;
+    if (!$('#finish') && !$('#finish-read')) {c=expected;finishView('');}
+    return finishRecovery(cannotRead,false);
+  }
+  uncertainFinish = undefined;
+  if (exact.session?.phase==='completed') {
+    if (c?.id===expected.id) c=undefined;
+    return showReceipt(exact.session);
+  }
+  if (exact.active && exact.session.revision===expected.revision && exact.session.phase==='finish') {
+    c = exact.session;
+    if (!$('#finish') && !$('#finish-read')) finishView('');
+    return finishRecovery('Workout not finished. Your set choices are safe.',true);
+  }
+  try {
+    ({current:c,history:log,template:future}=await store.read());
+    if (c?.id===expected.id) floor();
+    else {history.replaceState({spottr:'home'},'');home();}
+    alertUser('Workout changed in another view. Review the latest progress.');
+    revealRecovery($('#notice'));
+  } catch {
+    uncertainFinish = expected;
+    return finishRecovery(cannotRead,false);
+  }
+}
+
 async function commit(action){
   const set = action === 'commit';
   const draft = c.draft;
-  if (set && !checkValues(draft)) return;
+  if (set ? !checkValues(draft) : summarize(c).status!=='ready') return;
   lock(true);
   const keyButton=$('#'+action);$('#notice').textContent='';
   keyButton.textContent=set?'Saving set…':'Saving workout…';$('#status').textContent=keyButton.textContent;
@@ -447,18 +545,22 @@ async function commit(action){
     saved = await store.change(c,action,draft);
     if (saved.stale) throw new Error('Workout changed');
   } catch {
-    lock(false);
-    $('#status').textContent='';keyButton.textContent=set?'Retry save':'Retry finish';keyButton.focus();
-    alertUser(set?'Set not saved. Your numbers are still here.':'Workout not finished. Your logged set is safe.');return;
+    $('#status').textContent='';
+    if (!set) {
+      try {await reconcileFinish(c);} finally {lock(false);}
+      return;
+    }
+    lock(false);keyButton.textContent='Retry save';keyButton.focus();
+    alertUser('Set not saved. Your numbers are still here.');return;
   }
   lock(false);
   $('#status').textContent='';
   if (saved.conflict) return showConflict(draft,saved.conflict);
   c = saved.session;
   if (c.phase === 'completed') {
-    if (set) return historyView(c);
-    frame(`<h1>Nice work!</h1>${record(c)}${issue}${button('history','View saved history →')}`,false);
-    $('#status').textContent='Workout saved to History.';
+    const session=c;c=undefined;
+    if (set) return showReconciledHistory(session);
+    showReceipt(session,saved.fresh);
   } else {
     floor(saved.fresh);
     const r = c.result;
@@ -472,7 +574,11 @@ document.addEventListener('click',e=>{
   if (b.dataset.slot) return updateQueue('select',{id:b.dataset.slot},b);
   const id=b.dataset.field;
   if(id){const field=$('#'+id);const value=Number(field.value.replace(',','.'))||0;field.value=Math.round((value+Number(b.dataset.step)*(id==='kg'?2.5:1))*100)/100;edit();$('#status').textContent=field.value+' '+id;return;}
+  if (b.hasAttribute('data-retry-history')) return history.state?.spottr==='home'?advance('home'):navigate();
   switch(b.id){
+    case 'retry-history':return navigate();
+    case 'finish-read':
+      lock(true);return reconcileFinish(uncertainFinish).finally(()=>lock(false));
     case 'retry-boot':return boot();
     case 'queue':case 'skip':case 'review':case 'adjust':return openSheet(b.id);
     case 'continue-review':return closeSheet('heading');

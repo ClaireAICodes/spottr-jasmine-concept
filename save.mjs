@@ -21,6 +21,8 @@ async function readPrCelebrations(meta) {
   return true;
 }
 
+class MissingCommittedSet extends Error {}
+
 export async function openWorkoutStore() {
   const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 1);
   const db = await new Promise((resolve,reject) => {
@@ -60,11 +62,11 @@ export async function openWorkoutStore() {
   async function attach(session, sets) {
     if (!session) return session;
     const last = savedSetId(session);
-    const ids = session.lineup ? Object.keys(session.marks).filter(id=>session.marks[id]==='logged') : last?[last]:[];
+    const ids = session.lineup ? Object.keys(session.marks ?? {}).filter(id=>session.marks[id]==='logged') : last?[last]:[];
     if (!ids.length) return session;
     const results = Object.fromEntries(await Promise.all(ids.map(async id => {
       const row = await request(sets.get(id));
-      if (row?.sessionId !== session.id) throw new Error('Missing committed set');
+      if (row?.sessionId !== session.id) throw new MissingCommittedSet('Missing committed set');
       return [id,row.result];
     })));
     return {...session, results, result:results[last]};
@@ -88,12 +90,23 @@ export async function openWorkoutStore() {
       if (!session || (session.lineup ? session.marks[setId]!=='logged' : savedSetId(session)!==setId)) throw new Error('Missing saved occurrence');
       return attach(session,sets);
     }),
+    readWorkout: id => run('readonly', async (meta,sessions,sets) => {
+      const session = await attach(await request(sessions.get(id)),sets);
+      return {session,active:!!session && await request(meta.get('active'))===id};
+    }),
     read: () => run('readonly', async (meta,sessions,sets) => {
       const id = await request(meta.get('active'));
       const current = id ? await attach(await request(sessions.get(id)),sets) : undefined;
       const completed = (await request(sessions.getAll())).filter(s => s.phase === 'completed');
       completed.sort((a,b) => b.start-a.start || b.end-a.end);
-      return {current, history:await Promise.all(completed.map(s => attach(s,sets))), template:await readTemplate(meta)};
+      return {current, history:await Promise.all(completed.map(async s => {
+        try {return await attach(s,sets);}
+        catch (error) {
+          if (!(error instanceof MissingCommittedSet)) throw error;
+          // Keep the damaged archive visible and retryable; do not let it hide active progress.
+          return {id:s.id,plan:s.plan,start:s.start};
+        }
+      })), template:await readTemplate(meta)};
     }),
     start: () => run('readwrite', async (meta,sessions,sets) => {
       const existing = await request(meta.get('active'));
@@ -130,7 +143,7 @@ export async function openWorkoutStore() {
         const actuals = validate(draft);
         if (actuals.invalid) throw new Error('Invalid actuals');
         const row = await request(sets.get(expected.setId));
-        if (!row) throw new Error('Missing committed set');
+        if (!row) throw new MissingCommittedSet('Missing committed set');
         if (actuals.weightUnits !== row.weightUnits || actuals.reps !== row.reps) {
           return {conflict:row.result};
         }

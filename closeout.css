@@ -1,0 +1,48 @@
+/* S02c: scoped to the reading surfaces, not the live queue or Rest. */
+.closeout {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.closeout .wrap {max-width:490px;gap:12px}
+.closeout.floor .wrap {min-height:0}
+.closeout .btn {width:100%;height:auto;min-height:59px;white-space:normal}
+.closeout-score {background:white;border:2px solid var(--ink);border-radius:22px;overflow:hidden;box-shadow:0 4px var(--ink)}
+.closeout-banner {position:relative;background:var(--sun);border-bottom:2px solid;padding:15px 12px;line-height:1.2}
+.closeout-banner.neutral {background:var(--paper)}
+.closeout-banner:has(img)>div {position:relative;width:68%;z-index:1}
+.closeout-banner img {position:absolute;max-width:30%;height:96%;bottom:0;right:0;object-fit:contain;object-position:right bottom}
+.closeout-kg {font:1000 italic clamp(30px,9vw,52px)/1.08 Arial,sans-serif;letter-spacing:-.065em;margin:3px 0}
+.closeout-stats {padding:12px 14px}
+.closeout-stats p,.closeout-banner p:not(.closeout-kg) {font-size:14px}
+.closeout-marks,.closeout-marks span,.closeout-prs {display:flex;flex-wrap:wrap;gap:4px}
+.closeout-marks {gap:8px 14px;margin:2px 0 8px}
+.closeout-marks i {width:13px;height:13px;border:2px solid;border-radius:50%;background:linear-gradient(135deg,transparent 41%,currentColor 42% 58%,transparent 59%)}
+.closeout-marks .logged {background:var(--ink)}
+.closeout-marks.print i {animation:closeout-print .16s ease-out var(--mark-delay) backwards}
+@keyframes closeout-print {from {transform:scale(1.4);opacity:.4}}
+.closeout-score table,.closeout-ledger table {border-collapse:collapse;width:100%;text-align:left;table-layout:fixed}
+.closeout-score th,.closeout-score td {padding-block:4px}
+.closeout-score thead th,.closeout-ledger thead th {color:var(--grey);font-size:13px}
+.closeout-score tr>:last-child,.closeout-ledger tr>:last-child {text-align:right}
+.closeout-score tbody tr,.closeout-ledger tbody tr {border-top:1px solid var(--line)}
+.closeout-score td {font-size:19px;font-weight:900}
+.closeout-prs {border-top:2px dashed var(--line);padding-top:10px;margin-top:8px;justify-content:space-between;color:var(--blue);font-size:14px;font-weight:700}
+.closeout-entry,.closeout-review,.closeout-broken {padding:0 12px;background:white;border:1px solid var(--line);border-radius:22px;min-width:0;overflow-wrap:anywhere}
+.closeout-broken {padding-block:12px}
+.closeout-entry summary,.closeout-review summary {justify-content:space-between;gap:10px;padding:10px 0;min-height:46px;transform:none}
+.closeout-entry summary>* {min-width:0}
+.closeout-entry summary b {color:var(--blue);font-size:13px;text-align:right;flex:0 1 42%}
+.closeout-entry summary small,.closeout-occurrence small {display:block;color:var(--grey);font-size:13px;font-weight:400}
+.closeout-spread,.closeout-ledger {display:grid;gap:14px;min-width:0;align-items:start}
+.closeout-spread .closeout-score {box-shadow:none}
+.closeout-ledger p {color:var(--grey);font-size:14px}
+.closeout-occurrence {border-top:2px solid;padding-top:12px;min-width:0}
+.closeout-occurrence h3 {font:900 21px/1.1 Arial,sans-serif;letter-spacing:-.04em;margin:0}
+.closeout-occurrence h3 span {display:inline-block;background:var(--ink);color:white;font:700 13px Arial;border-radius:20px;padding:5px 7px}
+.closeout-occurrence p {margin:6px 0 8px}
+.closeout-occurrence td,.closeout-occurrence th {padding:8px 2px;vertical-align:top}
+.closeout-occurrence th:first-child {width:15%}
+.closeout-occurrence .closeout-flags td {text-align:left;background:#fff4bb;padding-inline:6px;font-size:13px;font-weight:700}
+.closeout-occurrence .quiet-fact td {background:var(--paper)}
+.closeout-skipped {color:var(--grey)}
+.closeout #notice:focus,.closeout-entry summary:focus {outline:3px solid #a42376;outline-offset:2px}
+@media(max-width:365px) {.closeout-stats {padding:10px}.closeout-score th,.closeout-occurrence table {font-size:14px}.closeout .wrap {gap:9px}}
+@media(min-width:900px) {.closeout.archive .wrap {max-width:960px}.archive .closeout-entry {padding-inline:22px}.archive .closeout-spread {grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:36px}.archive .closeout-kg {font-size:44px}.archive .closeout-entry summary {font-size:20px}.archive .closeout-entry summary b {font-size:16px}}
+@media(prefers-reduced-motion:reduce) {.closeout-marks.print i {animation:none}.closeout button {transition:none;transform:none!important}}

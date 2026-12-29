@@ -9,6 +9,7 @@ const evidence = process.env.SPOTTR_EVIDENCE || process.env.S01_EVIDENCE;
 const {exerciseQueue} = require('./queue-browser.cjs');
 const {exerciseTemplate} = require('./template-browser.cjs');
 const {exercisePreference} = require('./preference-browser.cjs');
+const {exerciseCloseout} = require('./closeout-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
 const mime = {'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
@@ -75,6 +76,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
+    if (process.env.SPOTTR_CLOSEOUT_ONLY === '1') return await exerciseCloseout({browser,url,evidence,abortNext});
     if (process.env.SPOTTR_PREFERENCE_ONLY === '1') return await exercisePreference({browser,url,abortNext});
     if (process.env.SPOTTR_TEMPLATE_ONLY === '1') return await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
     const journeys = [
@@ -179,16 +181,16 @@ async function finishLineup(page) {
           await click('finish');
         }
         await wait('#history');
-        assert.equal(await $('h1').innerText(),'Nice work!');
+        assert.equal(await $('h1').innerText(),'Workout saved');
         await page.reload(); await wait('#open'); assert.match(await $('#open').innerText(),/Start/);
         await click('history'); await wait('summary');
         assert.equal(await $('details').count(),1);
         await $('summary').click();
         assert.deepEqual(await $('.logged-actual').allInnerTexts(),[`${Number(kg)} kg × ${reps} reps`]);
-        assert.match(await $('.record').innerText(),/1 set logged · 9 skipped/);
+        assert.match(await $('.closeout-spread').innerText(),/1 set logged · 9 skipped/);
         if (retry) {
-          assert.match(await $('.record').innerText(),/742.5 kg/);
-          assert.match(await $('.record').innerText(),/Weight \+ set volume PRs/);
+          assert.match(await $('.closeout-spread').innerText(),/742.5 kg/);
+          assert.match(await $('.closeout-spread').innerText(),/Set 1 · Weight PR · Set volume PR/);
           await shot('short-phone-history');
           // The next set equals the previous real PR, so the demo seed no
           // longer qualifies it. Finish to prove retry did not add a row.
@@ -232,7 +234,7 @@ async function finishLineup(page) {
       await second.reload(); await second.locator('#open').click();
       await Promise.all([first,second].map(p => p.locator('#finish').click()));
       await second.locator('#history').click();
-      await second.locator('summary').click();
+      await second.locator('.closeout-entry[open] summary').waitFor();
       assert.equal(await second.locator('details').count(),1);
       assert.deepEqual(await second.locator('.logged-actual').allInnerTexts(),['82.5 kg × 9 reps']);
       console.log('two-tab-idempotent-retries PASS');
@@ -262,7 +264,7 @@ async function finishLineup(page) {
         assert.match(await a.locator('main').innerText(),/82\.5 kg × 9 reps saved/);
         if (destination === 'History') {
           await click(a,'stop'); await finishLineup(a); await click(a,'finish');
-          await a.getByRole('heading',{name:'Nice work!'}).waitFor();
+          await a.getByRole('heading',{name:'Workout saved'}).waitFor();
         }
         await click(b,'commit');
         await b.locator('#stop, #notice.problem, #history').waitFor();
@@ -298,17 +300,19 @@ async function finishLineup(page) {
         const heading = b.getByRole('heading',{name:destination,exact:true});
         await heading.waitFor();
         assert.equal(await heading.evaluate(el => el === document.activeElement),true);
-        assert.doesNotMatch(await b.locator('main').innerText(),/\bPRs?\b|reps saved/i);
+        assert.doesNotMatch(await b.locator('main').innerText(),/PR!|Double PR|reps saved/i);
+        assert.equal(await b.locator('.award, .closeout-marks.print').count(),0);
+        if (destination==='History') assert.match(await b.locator('.closeout-flags').innerText(),/Set 1 · Weight PR · Set volume PR/);
         assert.equal(await b.locator('#status').innerText(),'');
         if (destination === 'Rest') {
           assert.ok(await b.locator('[role=timer]').innerText() >= '00:02');
           await click(b,'stop'); await finishLineup(b);
         }
-        if (destination !== 'History') { await click(b,'finish'); await click(b,'history'); await b.locator('summary').click(); }
+        if (destination !== 'History') { await click(b,'finish'); await click(b,'history'); await b.locator('.closeout-entry[open] summary').waitFor(); }
         assert.equal(await b.locator('details[open]').count(),1);
         assert.equal(await b.locator('details').count(),1);
         assert.deepEqual(await b.locator('.logged-actual').allInnerTexts(),['82.5 kg × 9 reps']);
-        assert.match(await b.locator('.record').innerText(),/742\.5 kg/);
+        assert.match(await b.locator('.closeout-spread').innerText(),/742\.5 kg/);
         assert.deepEqual(errors,[]);
         console.log(`two-tab-offline-conflict ${kg} × ${reps} → ${destination} PASS`);
       } finally { await ctx.close(); }
