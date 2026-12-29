@@ -131,7 +131,7 @@ async function seed(page,kind) {
     const session = kind==='legacy' ? {id:'legacy',setId:'legacy:1',plan:{...demo},start:1000,started:2000,ended:3000,phase:'confirm',revision:2,draft:{kg:'83',reps:'9'}} :
       newSession('duplicate',1000,[{...demo,targets:[[80,8]]},{...demo,targets:[[75,10]]}]);
     await new Promise((resolve,reject)=>{
-      const req=indexedDB.open(`spottr-s01:${location.pathname}`,1);
+      const req=indexedDB.open(`spottr-s01:${location.pathname}`);
       req.onerror=()=>reject(req.error);
       req.onsuccess=()=>{
         const db=req.result, tx=db.transaction(['meta','sessions'],'readwrite');

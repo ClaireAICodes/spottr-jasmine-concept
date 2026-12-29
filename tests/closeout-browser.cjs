@@ -70,7 +70,7 @@ async function mixedArchive({browser,url,evidence}) {
     await page.waitForFunction(() => navigator.serviceWorker.controller);
     const removed = await page.evaluate(async start => {
       const {newSession} = await import('./workout.mjs');
-      const opening = indexedDB.open(`spottr-s01:${location.pathname}`,1);
+      const opening = indexedDB.open(`spottr-s01:${location.pathname}`);
       const db = await new Promise((ok,no)=>{opening.onsuccess=()=>ok(opening.result);opening.onerror=no;});
       const tx = db.transaction(['meta','sessions','sets'],'readwrite');
       const done = new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=no;});
@@ -142,7 +142,7 @@ async function mixedArchive({browser,url,evidence}) {
     if (evidence) await page.screenshot({path:join(evidence,'s02c-wide-history.png'),fullPage:true});
     // The corrupt join stays visible, does not become a zero entry, and recovers on retry.
     const changeSet = (method,row) => page.evaluate(({method,row})=>new Promise((ok,no)=>{
-      const opening=indexedDB.open(`spottr-s01:${location.pathname}`,1);
+      const opening=indexedDB.open(`spottr-s01:${location.pathname}`);
       opening.onerror=no;
       opening.onsuccess=()=>{
         const db=opening.result, tx=db.transaction('sets','readwrite');

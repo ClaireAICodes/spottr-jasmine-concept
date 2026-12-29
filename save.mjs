@@ -145,8 +145,9 @@ export async function openWorkoutStore() {
     },['gyms']),
     setActiveGym: (expected,id) => run('readwrite', async (gyms,selectionStore) => {
       if (id !== null) gymId(id);
+      const {id:expectedId,revision:expectedRevision} = expected ?? {};
       const current = await readGymSelection(selectionStore);
-      if (current.id !== expected?.id || current.revision !== expected?.revision) return {status:'stale',selection:current};
+      if (current.id !== expectedId || current.revision !== expectedRevision) return {status:'stale',selection:current};
       if (current.id === id) return {status:'unchanged',selection:current};
       if (id !== null && !(await request(gyms.get(id)))) return {status:'missing',selection:current};
       const selection = {id,revision:current.revision+1};

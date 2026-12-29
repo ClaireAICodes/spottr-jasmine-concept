@@ -14,7 +14,7 @@ async function exercisePreference({browser,url,abortNext}) {
     const read = page => page.evaluate(() => preferenceStore.readPrCelebrations());
     const write = (page,expected,next) => page.evaluate(([expected,next]) => preferenceStore.setPrCelebrations(expected,next),[expected,next]);
     const snapshot = () => a.evaluate(() => new Promise((resolve,reject) => {
-      const opening = indexedDB.open(`spottr-s01:${location.pathname}`,1);
+      const opening = indexedDB.open(`spottr-s01:${location.pathname}`);
       opening.onerror = () => reject(opening.error);
       opening.onsuccess = () => {
         const db = opening.result;

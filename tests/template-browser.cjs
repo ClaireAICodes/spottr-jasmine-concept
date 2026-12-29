@@ -158,7 +158,7 @@ async function mutateTemplate(page,kind) {
   await page.evaluate(async kind=>{
     const {defaultTemplate} = await import('./workout.mjs');
     await new Promise((resolve,reject)=>{
-      const req=indexedDB.open(`spottr-s01:${location.pathname}`,1);
+      const req=indexedDB.open(`spottr-s01:${location.pathname}`);
       req.onerror=()=>reject(req.error);
       req.onsuccess=()=>{
         const db=req.result, tx=db.transaction('meta','readwrite');
