@@ -5,9 +5,12 @@ const {mkdir} = require('node:fs/promises');
 const {extname, join, resolve} = require('node:path');
 const {createServer} = require('node:http');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const mediaUpgrade = process.env.SPOTTR_MEDIA_UPGRADE === '1';
 const exerciseUpgrade = process.env.SPOTTR_EXERCISE_UPGRADE === '1';
-const base = exerciseUpgrade ? '253cb159f44203ad86542e3703bd964663459fa6' : '3c827f4447a99a00b2ce49193192146ae52d00d3';
-const [oldShell,newShell,oldDb,newDb] = exerciseUpgrade ? [9,15,2,3] : [8,9,1,2];
+assert.ok(!(mediaUpgrade && exerciseUpgrade),'Select only one upgrade mode');
+const base = mediaUpgrade ? '670fb88b75b7db74482f62fed0553671ab3857fe'
+  : exerciseUpgrade ? '253cb159f44203ad86542e3703bd964663459fa6' : '3c827f4447a99a00b2ce49193192146ae52d00d3';
+const [oldShell,newShell,oldDb,newDb] = mediaUpgrade ? [15,18,3,4] : exerciseUpgrade ? [9,15,2,3] : [8,9,1,2];
 const git = (...args) => execFileSync('git',args,{cwd:resolve(__dirname,'..')});
 const candidate = git('rev-parse',`${process.env.SPOTTR_CANDIDATE || 'HEAD'}^{commit}`).toString().trim();
 const scope = '/spottr-jasmine-concept/';
@@ -44,12 +47,13 @@ const logSet = async (page,kg,reps) => {
   await click(page,'commit');
   await page.locator('#stop').waitFor();
 };
-const snapshot = page => page.evaluate(({name,exerciseUpgrade}) => new Promise((ok,no) => {
+const snapshot = page => page.evaluate(({name,exerciseUpgrade,mediaUpgrade}) => new Promise((ok,no) => {
   const req = indexedDB.open(name);
   req.onerror = () => no(req.error);
   req.onsuccess = () => {
     const db = req.result;
-    const names = exerciseUpgrade ? [...db.objectStoreNames].filter(key => !['exercises','exerciseIntents'].includes(key)) : ['meta','sessions','sets'];
+    const names = mediaUpgrade ? [...db.objectStoreNames].filter(key => key !== 'mediaAssets')
+      : exerciseUpgrade ? [...db.objectStoreNames].filter(key => !['exercises','exerciseIntents'].includes(key)) : ['meta','sessions','sets'];
     const tx = db.transaction(names);
     const rows = [...tx.objectStoreNames].map(key => {
       const store = tx.objectStore(key);
@@ -58,7 +62,7 @@ const snapshot = page => page.evaluate(({name,exerciseUpgrade}) => new Promise((
     tx.oncomplete = () => { db.close(); ok({version:db.version,names,rows:rows.map(pair => pair.map(r => r.result))}); };
     tx.onabort = () => { db.close(); no(tx.error); };
   };
-}),{name:dbName,exerciseUpgrade});
+}),{name:dbName,exerciseUpgrade,mediaUpgrade});
 const control = page => page.waitForFunction(() => !!navigator.serviceWorker.controller);
 const keys = page => page.evaluate(async () => (await caches.keys()).sort());
 const evidence = process.env.SPOTTR_EVIDENCE;
@@ -137,7 +141,7 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     await click(a,'pr-celebrations');
     await a.locator('#pr-celebrations[aria-checked=false]').waitFor();
     await click(a,'home');
-    if (exerciseUpgrade) {
+    if (exerciseUpgrade || mediaUpgrade) {
       await click(a,'my-gyms');
       await click(a,'gym-add');
       await a.locator('#gym-name').fill('Synthetic legacy gym');
@@ -147,6 +151,7 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
       await a.locator('.gym-pick[aria-pressed=true]').waitFor();
       await click(a,'home');
     }
+    if (mediaUpgrade) await require('./media-upgrade-browser.cjs').seedLegacyExercises(a);
     await logSet(a,'80','8');
     await stopAndFinish(a);
     await click(a,'home');
@@ -181,9 +186,9 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     await ctx.setOffline(true);
     served = null; // No network fallback, including from the worker process.
     assert.equal((await b.reload()).fromServiceWorker(),true);
-    if (exerciseUpgrade) {
+    if (exerciseUpgrade || mediaUpgrade) {
       await b.locator('#my-gyms').filter({hasText:'Synthetic legacy gym'}).waitFor();
-      assert.equal(await b.getByRole('button',{name:'Exercises',exact:true}).count(),0);
+      assert.equal(await b.getByRole('button',{name:'Exercises',exact:true}).count(),mediaUpgrade ? 1 : 0);
     } else assert.equal(await b.locator('#my-gyms').count(),0);
     await click(b,'open');
     await b.locator('#stop').waitFor();
@@ -199,7 +204,7 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     assert.equal((await next.goto(url)).fromServiceWorker(),true);
     await next.getByRole('alert').filter({hasText:'Close other Spottr tabs'}).waitFor();
     await next.locator('#notice:focus').waitFor();
-    await shot(next,exerciseUpgrade ? 's03b-upgrade-blocked.png' : 's03a-upgrade-blocked.png');
+    await shot(next,mediaUpgrade ? 's03c-upgrade-blocked.png' : exerciseUpgrade ? 's03b-upgrade-blocked.png' : 's03a-upgrade-blocked.png');
     assert.equal(await next.evaluate(() => navigator.onLine),false);
     await assert.rejects(next.evaluate(() => fetch('online.txt')));
     await observer.evaluate(() => window.heldDb.close());
@@ -221,6 +226,18 @@ async function exerciseOfflineLibrary(page,newPage,url,before) {
     await next.locator('.closeout-entry summary').click();
     assert.deepEqual(await next.locator('.logged-actual').allInnerTexts(),['80 kg × 8 reps']);
     await click(next,'home');
+    if (mediaUpgrade) {
+      await next.close();
+      const result = await require('./media-upgrade-browser.cjs').exerciseMediaUpgrade({newPage,url,click,shot,snapshot,before,newDb,stopAndFinish});
+      assert.equal(await observer.evaluate(({name,version}) => new Promise(ok => {
+        const req = indexedDB.open(name,version);
+        req.onerror = () => ok(req.error.name);
+        req.onsuccess = () => { req.result.close(); ok('opened'); };
+      }),{name:dbName,version:oldDb}),'VersionError');
+      assert.deepEqual(errors,[]);
+      console.log('PASS: offline media migration, cold reopens, independent copies, frozen playback and v3 downgrade rejected.',result);
+      return;
+    }
     if (exerciseUpgrade) {
       await next.locator('#my-gyms').filter({hasText:'Synthetic legacy gym'}).waitFor();
       await next.close();
