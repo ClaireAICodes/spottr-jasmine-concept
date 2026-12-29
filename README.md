@@ -18,9 +18,9 @@ The existing workout supports Start/Resume, a reorderable set queue, skip contro
 
 An online visit can install the new shell while v15 still serves its controlled tabs. Close all old Spottr tabs and app windows, then reopen normally. If database opening is blocked, close the other Spottr tabs and choose **Try again**. If the old shell is still waiting, close this tab too and reopen. Do not clear browser data to force the update.
 
-V18 retires only older caches in this app’s path namespace. The first successful IndexedDB v4 upgrade adds media storage without rewriting existing workout, template, set, exercise, gym or preference records. **The rollback boundary is the committed v4 migration:** v15 opens explicitly at v3 and cannot open v4. After migration, use v4-compatible code; do not redeploy v15 as a rollback, delete data, or attempt a schema downgrade.
+Shell v19 retires only older caches in this app’s path namespace. The first successful IndexedDB v4 upgrade adds media storage without rewriting existing workout, template, set, exercise, gym or preference records. **The rollback boundary is the committed v4 migration:** v15 opens explicitly at v3 and cannot open v4. After migration, use v4-compatible code; do not redeploy v15 as a rollback, delete data, or attempt a schema downgrade.
 
-**Known upgrade defect: do not bypass the service worker.** The exact-tree Chrome repro bypasses the worker and reloads without the network cache while ordinary v15 tabs are still open. V18’s worker remains waiting, but the network-loaded app can commit DB v4; a normal reload in a v15-controlled tab then shows a boot error. The controlled upgrade and blocked-database Retry checks are separate from this repro. This is a local verification candidate, not deployment authorization.
+**If v15 is still active, the new app waits before opening DB v4.** In the exact-version Chrome test, both a network reload that bypassed the worker and **Try again** left DB v3 intact while v15 was active; v15 tabs could still reopen offline. Close the old Spottr clients and reopen normally to let v19 activate. If another tab still holds a database connection, close it and choose **Try again**. The v18 premature-migration repro below is historical and is not present in the tested v19 candidate. This is local verification, not deployment authorization.
 
 ## Verify
 
