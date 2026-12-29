@@ -36,10 +36,10 @@ export function defaultTemplate() {
   }))};
 }
 
-export function newSession(id, start, exercises=template, source) {
-  const lineup = (source?.rows ?? exercises).map(({key,exerciseId,exercise,setup,targets,slots},i) => {
+export function newSession(id, start, exercises=template, source, snapshotRows=source?.rows ?? exercises) {
+  const lineup = snapshotRows.map(({key,exerciseId,exercise,setup,category,targets,slots},i) => {
     const occurrence = `${id}:exercise:${i+1}`;
-    return {id:occurrence,exerciseId,exercise,setup,...(source && {sourceKey:key}),
+    return {id:occurrence,exerciseId,exercise,setup,...(category !== undefined && {category}),...(source && {sourceKey:key}),
       slots:(slots ?? targets.map(([targetKg,targetReps])=>({targetKg,targetReps}))).map(({key,targetKg,targetReps},j) =>
         ({id:`${occurrence}:set:${j+1}`,number:j+1,targetKg,targetReps,...(source && {sourceKey:key})}))};
   });

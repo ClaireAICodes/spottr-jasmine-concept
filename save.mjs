@@ -24,6 +24,14 @@ async function readPrCelebrations(meta) {
 
 class MissingCommittedSet extends Error {}
 export class DatabaseUpgradeBlocked extends Error {}
+export class WorkoutTemplateUnavailable extends Error {}
+export class WorkoutExerciseUnavailable extends Error {
+  constructor(exerciseId, rowKey) {
+    super(`Workout exercise missing or invalid at template row ${rowKey}`);
+    this.exerciseId = exerciseId;
+    this.rowKey = rowKey;
+  }
+}
 
 const gymStores = ['gyms','gymSelection'];
 const activeGymKey = 'active';
@@ -31,6 +39,28 @@ const exerciseRows = ['exercises'];
 const exerciseInsert = [...exerciseRows,'exerciseIntents'];
 // String keys are insertion IDs; this separate numeric key holds the high-water mark.
 const bibCounter = 0;
+const demoRows = defaultTemplate().rows;
+
+async function resolveTemplate(source, exercises) {
+  if (!usableTemplate(source) || source.id !== demo.templateId) {
+    throw new WorkoutTemplateUnavailable('Workout template missing or invalid');
+  }
+  const lookups = new Map();
+  const rows = await Promise.all(source.rows.map(async row => {
+    const id = row.exerciseId;
+    if (typeof id !== 'string' || !id.trim() || id.trim() !== id) {
+      throw new WorkoutExerciseUnavailable(id,row.key);
+    }
+    if (!lookups.has(id)) lookups.set(id,request(exercises.get(id)));
+    const exercise = await lookups.get(id);
+    if (exercise) return {...row,exercise:exercise.name,setup:exercise.setup,category:exercise.category};
+    // Only shipped inline definitions qualify. Consent can change targets and
+    // order, and a repeated occurrence can have a different key.
+    if (demoRows.some(d => d.exerciseId===id && d.exercise===row.exercise && d.setup===row.setup)) return row;
+    throw new WorkoutExerciseUnavailable(id,row.key);
+  }));
+  return {...source,rows};
+}
 
 function exerciseId(id) {
   if (typeof id !== 'string' || !id.trim() || id !== id.trim()) throw new TypeError('Invalid exercise ID');
@@ -174,7 +204,7 @@ export async function openWorkoutStore() {
   }
   async function readTemplate(meta) {
     const current = await request(meta.get(templateKey));
-    if (current !== undefined || await request(meta.get(initialized))) return current;
+    if (current !== undefined || await request(meta.count(templateKey)) || await request(meta.get(initialized))) return current;
     return defaultTemplate();
   }
   return {
@@ -252,6 +282,8 @@ export async function openWorkoutStore() {
       const session = await attach(await request(sessions.get(id)),sets);
       return {session,active:!!session && await request(meta.get('active'))===id};
     }),
+    readTemplatePreview: () => run('readonly', async (meta,exercises) =>
+      resolveTemplate(await readTemplate(meta),exercises),['meta',...exerciseRows]),
     read: () => run('readonly', async (meta,sessions,sets) => {
       const id = await request(meta.get('active'));
       const current = id ? await attach(await request(sessions.get(id)),sets) : undefined;
@@ -266,19 +298,20 @@ export async function openWorkoutStore() {
         }
       })), template:await readTemplate(meta)};
     }),
-    start: () => run('readwrite', async (meta,sessions,sets) => {
+    start: () => run('readwrite', async (meta,sessions,sets,exercises) => {
       const existing = await request(meta.get('active'));
       if (existing) return attach(await request(sessions.get(existing)),sets);
       const source = await readTemplate(meta);
+      const preview = await resolveTemplate(source,exercises);
       if (!(await request(meta.get(initialized)))) {
         if (await request(meta.get(templateKey)) === undefined) await request(meta.put(source,templateKey));
         await request(meta.put(true,initialized));
       }
-      const session = newSession(crypto.randomUUID(),Date.now(),undefined,usableTemplate(source)&&source.id===demo.templateId?source:undefined);
+      const session = newSession(crypto.randomUUID(),Date.now(),undefined,source,preview.rows);
       await request(sessions.add(session));
       await request(meta.put(session.id,'active'));
       return session;
-    }),
+    },[...stores,...exerciseRows]),
     decide: (expected, offer, accept) => run('readwrite', async (meta,sessions,sets) => {
       if (await request(meta.get('active')) !== expected.id) return {stale:true};
       const current = await request(sessions.get(expected.id));
