@@ -27,6 +27,12 @@ function duration(ms){
 }
 const actual = r => `${r.kg} kg × ${r.reps} ${r.reps===1?'rep':'reps'}`;
 const title = r => r.weight && r.volume ? 'Double PR!' : r.weight ? 'Weight PR!' : r.volume ? 'Set volume PR!' : '';
+function restRecords(r,celebrate) {
+  if (!r.weight && !r.volume) return '';
+  return `<div class="${celebrate?'card gold':'quiet-pr'}">${celebrate?`<div class="award">${trophy}${title(r)}</div>`:''}
+    ${r.weight?`<div class="row"><span>Weight PR · ${r.kg} kg<small>Previous best ${r.best.kg} kg</small></span></div>`:''}
+    ${r.volume?`<div class="row"><span>Set volume PR · ${r.total} kg<small>${r.kg} × ${r.reps} · Previous best ${r.best.total} kg</small></span></div>`:''}</div>`;
+}
 const clock = label => `<div class="clock"><strong class="lab">${label}</strong><div role="timer" aria-live="off"></div></div>`;
 function tick(){
   const face=$('[role=timer]'); if(!face)return;
@@ -54,9 +60,10 @@ function frame(body,floor=true,id='',subview,viewClass=''){
 const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
 function home(){
+  $('#status').textContent='';
   const p = c && plan();
   const first = usableTemplate(future) && future.id===demo.templateId ? future.rows[0] : undefined;
-  frame(`<div class="flex"><b class="brand">spottr<span>.</span></b>${badge('Fictional demo')}</div>
+  frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${button('settings','Settings','link')}${badge('Fictional demo')}</div>
   <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':`${escape(first?.exercise ?? demo.exercise)}<br>Set 1 of ${first?.slots.length ?? 3}`}</div></div>${button('open',(c?'Resume':'Start')+' workout →')}</div>
   <div class="days"><h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):target(first?.slots[0] ?? demo)} · On this device</p></div>
   <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home');
@@ -80,7 +87,7 @@ function placeReadySlip() {
   if (focus) focus.focus({preventScroll:true});
 }
 shortFloor.addEventListener('change',placeReadySlip);
-function floor(fresh=false,reconciled=false){
+function floor(celebrate=false,reconciled=false){
   const p = plan(), name = escape(p?.exercise), set = p && progress(p);
   const note = feedback?`<p class="feedback">${escape(feedback)}</p>`:'';
   feedback = '';
@@ -95,7 +102,7 @@ function floor(fresh=false,reconciled=false){
     case 'rest': {
       const r = c.result;
       const last = plannedSet(c,savedSetId(c));
-      frame(`<h1>Rest</h1>${clock('Elapsed · No auto-stop')}<p>${c.lineup?escape(label(last))+'<br>':escape(last.exercise)+' · '}${actual(r)}${reconciled?'':' saved'}</p>${!reconciled&&title(r)?`<div class="card gold"><div class="award" ${fresh?'':'style="animation:none"'}>${trophy}${title(r)}</div>${r.weight?`<div class="row"><span>Weight PR · ${r.kg} kg<small>Previous best ${r.best.kg} kg</small></span></div>`:''}${r.volume?`<div class="row"><span>Set volume PR · ${r.total} kg<small>${r.kg} × ${r.reps} · Previous best ${r.best.total} kg</small></span></div>`:''}</div>`:''}${c.lineup?`<h2>${p?'Next: '+escape(label(p)):'Ready to finish'}</h2>`:''}${issue}${c.lineup?`<div class="rest-actions">${button('stop','Stop rest')}${queueButton()}</div>`:`${button('stop','Stop rest')}<p>All sets logged · Finish when ready</p>`}<div id="target-copy"></div>`);
+      frame(`<h1>Rest</h1>${clock('Elapsed · No auto-stop')}<p>${c.lineup?escape(label(last))+'<br>':escape(last.exercise)+' · '}${actual(r)}${reconciled?'':' saved'}</p>${reconciled?'':restRecords(r,celebrate)}${c.lineup?`<h2>${p?'Next: '+escape(label(p)):'Ready to finish'}</h2>`:''}${issue}${c.lineup?`<div class="rest-actions">${button('stop','Stop rest')}${queueButton()}</div>`:`${button('stop','Stop rest')}<p>All sets logged · Finish when ready</p>`}<div id="target-copy"></div>`);
       if (!reconciled) fillTargetSlip();return;
     }
     case 'finish':return finishView(note);
@@ -195,12 +202,69 @@ function closeSheet(focus=sheet,steps=1){
 
 history.scrollRestoration='manual';
 history.replaceState({spottr:'home'},'');
+const missingPreference = 'Could not read PR celebrations on this device.';
+function settingsView() {
+  frame(`<h1>Settings</h1><div class="preference"><h2>Personal records</h2>
+    <p id="pr-hint">Turn off the trophy and stamp during rest. Weight and set volume PRs are always tracked and shown in History.</p>
+    ${issue}<div id="preference-control"></div><p id="preference-status" role="status"></p></div>`,false,'',undefined,'settings');
+  $('#status').textContent='';
+  return changePreference();
+}
+async function changePreference(control) {
+  const panel = $('.preference');
+  const area = $('#preference-control');
+  const message = $('#preference-status');
+  const notice = $('#notice');
+  const onScreen = () => panel.isConnected && history.state?.spottr==='settings';
+  const writing = control?.id==='pr-celebrations';
+  const expected = writing && control.getAttribute('aria-checked')==='true';
+  const state = enabled => enabled?'On':'Off';
+  const renderSwitch = enabled => {
+    if (!writing) area.innerHTML='<button type="button" id="pr-celebrations" role="switch" aria-label="PR celebrations" aria-describedby="pr-hint">PR celebrations <span aria-hidden="true"></span></button>';
+    const toggle = $('#pr-celebrations');
+    toggle.setAttribute('aria-checked',enabled);
+    toggle.removeAttribute('aria-disabled');
+    toggle.lastElementChild.textContent=state(enabled);
+    if (control && !writing) toggle.focus();
+  };
+  control?.setAttribute('aria-disabled','true');
+  notice.textContent='';
+  message.textContent=writing?'Saving…':'Reading preference…';
+  try {
+    let enabled, recovery;
+    if (writing) {
+      let saved;
+      try {saved=await store.setPrCelebrations(expected,!expected);} catch {recovery='Not saved.';}
+      if (!onScreen()) return;
+      if (saved?.stale) recovery='Preference changed in another view.';
+      enabled=recovery?await store.readPrCelebrations():saved.prCelebrations;
+    } else enabled=await store.readPrCelebrations();
+    if (!onScreen()) return;
+    renderSwitch(enabled);
+    message.textContent=writing&&!recovery?'Saved on this device':'On this device';
+    if (recovery) {
+      alertUser(`${recovery} ${enabled===expected?'Still':'Now'} ${state(enabled).toLowerCase()}. Try the switch again.`);
+      revealRecovery(notice);
+    }
+  } catch {
+    if (!onScreen()) return;
+    message.textContent='';
+    area.innerHTML=button('retry-preference','Retry read','link');
+    alertUser(missingPreference+' Try again.');
+    revealRecovery(notice);
+  }
+}
+async function preferenceUnavailable() {
+  // Boot/resume validate the device setting, but never cache it for set feedback.
+  try {await store.readPrCelebrations();return false;} catch {return true;}
+}
 async function navigate(){
   if (busy) {pendingNavigation=true;return;}
   const state = history.state;
   const focus = returnFocus ?? (state?.spottr==='floor' || state?.spottr==='queue' && sheet==='review' ? sheet : undefined);
   returnFocus = undefined;
   closingSheet = false;
+  if (state?.spottr==='settings') return settingsView();
   if (state?.spottr==='history' || state?.spottr==='receipt') {
     lock(true);
     try {
@@ -214,7 +278,7 @@ async function navigate(){
     } finally { lock(false); }
     return;
   }
-  if (state?.spottr==='home' || !state?.session) return advance('home',state?.fromHistory);
+  if (state?.spottr==='home' || !state?.session) return advance('home',state?.fromSettings ?? state?.fromHistory);
   lock(true);
   try {
     await draftWrites;
@@ -355,6 +419,11 @@ async function continueSaved() {
 }
 
 async function advance(action,restore) {
+  if (action==='settings') {
+    history.replaceState({spottr:'home',fromSettings:{id:'settings',y:scrollY}},'');
+    history.pushState({spottr:'settings',fromHome:true},'');
+    return navigate();
+  }
   if (action==='history') {
     const state = history.state;
     if (state?.spottr==='home') history.replaceState({...state,fromHistory:{y:scrollY}},'');
@@ -364,6 +433,7 @@ async function advance(action,restore) {
   if (action==='home' && history.state?.fromHome && !restore) return history.back();
   lock(true);
   try {
+    let readFailed=false;
     await draftWrites;
     await copyWrite;
     if (action === 'home' || action === 'open') {
@@ -373,11 +443,12 @@ async function advance(action,restore) {
         history.replaceState({spottr:'home'},'');home();
         if (restore) {
           lock(false);
-          $('#history').focus({preventScroll:true});scrollTo(0,restore.y);
+          $('#'+(restore.id ?? 'history')).focus({preventScroll:true});scrollTo(0,restore.y);
         }
         return;
       }
-      c ??= await store.start();
+      if (c) readFailed=await preferenceUnavailable();
+      else c = await store.start();
       history.pushState({spottr:'floor',session:c.id},'');
     } else {
       const changed = await store.change(c,action,c.draft);
@@ -385,6 +456,7 @@ async function advance(action,restore) {
       c = changed.session;
     }
     floor();
+    if (readFailed) alertUser(missingPreference);
   } catch {
     alertUser('Could not save progress on this device. Try again.');
   } finally { lock(false); }
@@ -565,9 +637,10 @@ async function commit(action){
     if (set) return showReconciledHistory(session);
     showReceipt(session,saved.fresh);
   } else {
-    floor(saved.fresh);
+    const celebrate = saved.fresh && saved.prCelebrations===true;
+    floor(celebrate);
     const r = c.result;
-    $('#status').textContent=saved.fresh ? `Set saved. ${actual(r)}. ${title(r)} Rest started.` : '';
+    $('#status').textContent=saved.fresh ? `Set saved. ${actual(r)}.${celebrate&&title(r)?' '+title(r):''} Rest started.` : '';
   }
 }
 document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!busy)edit()});
@@ -579,6 +652,7 @@ document.addEventListener('click',e=>{
   if(id){const field=$('#'+id);const value=Number(field.value.replace(',','.'))||0;field.value=Math.round((value+Number(b.dataset.step)*(id==='kg'?2.5:1))*100)/100;edit();$('#status').textContent=field.value+' '+id;return;}
   if (b.hasAttribute('data-retry-history')) return history.state?.spottr==='home'?advance('home'):navigate();
   switch(b.id){
+    case 'pr-celebrations':case 'retry-preference':return changePreference(b);
     case 'retry-history':return navigate();
     case 'finish-read':
       lock(true);return reconcileFinish(uncertainFinish).finally(()=>lock(false));
@@ -591,7 +665,7 @@ document.addEventListener('click',e=>{
     case 'pass':return updateQueue('skip-set',undefined,b);
     case 'omit':return updateQueue('skip-exercise',undefined,b);
     case 'stop':return c.lineup?updateQueue('stop',undefined,b):advance('stop');
-    case 'home':case 'history':case 'open':case 'start':case 'end':case 'cancel':return advance(b.id);
+    case 'home':case 'history':case 'settings':case 'open':case 'start':case 'end':case 'cancel':return advance(b.id);
     case 'commit':case 'finish':return commit(b.id);
     case 'continue-saved':return continueSaved();
   }
@@ -605,7 +679,9 @@ async function boot() {
   try {
     store ??= await openWorkoutStore();
     ({current:c,history:log,template:future}=await store.read());
+    const readFailed = await preferenceUnavailable();
     home();
+    if (readFailed) alertUser(missingPreference+' Open Settings to retry.');
   } catch {
     frame(`<h1>Spottr</h1>${issue}${button('retry-boot','Try again')}`,false,'home');
     alertUser('Could not save progress on this device. Try again.');

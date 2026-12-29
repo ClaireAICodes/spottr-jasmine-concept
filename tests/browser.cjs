@@ -10,6 +10,7 @@ const {exerciseQueue} = require('./queue-browser.cjs');
 const {exerciseTemplate} = require('./template-browser.cjs');
 const {exercisePreference} = require('./preference-browser.cjs');
 const {exerciseCloseout} = require('./closeout-browser.cjs');
+const {exerciseSettings} = require('./settings-browser.cjs');
 const prefix = '/spottr-jasmine-concept/';
 const root = resolve(__dirname,'..');
 const mime = {'.html':'text/html','.mjs':'text/javascript','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};
@@ -76,6 +77,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
+    if (process.env.SPOTTR_SETTINGS_ONLY === '1') return await exerciseSettings({browser,url,evidence,abortNext});
     if (process.env.SPOTTR_CLOSEOUT_ONLY === '1') return await exerciseCloseout({browser,url,evidence,abortNext});
     if (process.env.SPOTTR_PREFERENCE_ONLY === '1') return await exercisePreference({browser,url,abortNext});
     if (process.env.SPOTTR_TEMPLATE_ONLY === '1') return await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
@@ -322,5 +324,6 @@ async function finishLineup(page) {
     await exerciseTemplate({browser,url,evidence,abortNext,blockWrites});
     await exercisePreference({browser,url,abortNext});
     await exerciseCloseout({browser,url,evidence,abortNext});
+    await exerciseSettings({browser,url,evidence,abortNext});
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());

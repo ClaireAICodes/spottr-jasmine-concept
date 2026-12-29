@@ -47,3 +47,19 @@
 @media(max-width:365px) {.closeout-banner {padding:10px 12px}.closeout-stats {padding:9px 10px}.closeout-score tbody th,.closeout-score tbody td {padding-block:3px}.closeout .btn {min-height:50px}.closeout-score th,.closeout-occurrence table {font-size:14px}.closeout .wrap {gap:8px}}
 @media(min-width:900px) {.closeout.archive .wrap {max-width:960px}.archive .closeout-entry {padding-inline:22px}.archive .closeout-spread {grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:36px}.archive .closeout-kg {font-size:44px}.archive .closeout-entry summary {font-size:20px}.archive .closeout-entry summary b {font-size:16px}}
 @media(prefers-reduced-motion:reduce) {.closeout-marks.print i {animation:none}.closeout button {transition:none;transform:none!important}}
+
+.home-nav > .brand {margin-right:auto}
+.settings .wrap {max-width:490px}
+.settings .preference,.floor .quiet-pr {display:grid;gap:14px;padding:16px;background:white;border:2px solid var(--ink);border-radius:22px;box-shadow:0 4px var(--ink)}
+.settings .preference p {font-size:16px;color:var(--grey)}
+.settings #preference-status {font-size:14px}
+.settings :is(#preference-control,#preference-status):empty {display:none}
+.settings #notice:focus {outline:3px solid #a42376;outline-offset:2px}
+.settings [role=switch] {width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;border-block:1px solid var(--line);padding:12px 0}
+.settings [role=switch] span {display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:24px;background:var(--ink);color:white;font-size:14px}
+.settings [role=switch] span::before {content:'';width:21px;height:21px;border-radius:50%;background:white}
+.settings [role=switch][aria-checked=true] span {background:var(--blue);flex-direction:row-reverse}
+.settings [aria-disabled=true] {cursor:wait}
+.floor .quiet-pr .row {min-height:0;padding:0;letter-spacing:0;overflow-wrap:anywhere}
+.floor .quiet-pr .row + .row {padding-top:14px}
+.floor .quiet-pr small {display:block;color:var(--grey);font-size:14px;font-weight:400}
