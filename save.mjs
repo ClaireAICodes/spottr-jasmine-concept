@@ -23,21 +23,61 @@ async function readPrCelebrations(meta) {
 
 class MissingCommittedSet extends Error {}
 
+const gymStores = ['gyms','gymSelection'];
+const activeGymKey = 'active';
+
+export function validateGymDraft({name,address = '',point = null} = {}) {
+  if (typeof name !== 'string' || !name.trim()) throw new TypeError('Gym name is required');
+  if (typeof address !== 'string') throw new TypeError('Invalid gym address');
+  if (point !== null) {
+    const {latitude,longitude,accuracy} = point;
+    if (![latitude,longitude,accuracy].every(Number.isFinite) ||
+        Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || accuracy < 0) throw new TypeError('Invalid gym point');
+    point = {latitude,longitude,accuracy};
+  }
+  return {name:name.trim(),address:address.trim(),point};
+}
+
+function gymId(id) {
+  if (typeof id !== 'string' || !id.trim() || id !== id.trim()) throw new TypeError('Invalid gym ID');
+  return id;
+}
+
+function sameDraft(a,b) {
+  return a.name === b.name && a.address === b.address && (a.point === b.point ||
+    !!a.point && !!b.point && a.point.latitude === b.point.latitude &&
+    a.point.longitude === b.point.longitude && a.point.accuracy === b.point.accuracy);
+}
+
+async function readGymSelection(store) {
+  return (await request(store.get(activeGymKey))) ?? {id:null,revision:0};
+}
+
 export async function openWorkoutStore() {
-  const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 1);
+  const opening = indexedDB.open(`spottr-s01:${new URL('.', import.meta.url).pathname}`, 2);
   const db = await new Promise((resolve,reject) => {
-    opening.onupgradeneeded = () => {
+    let blocked = false;
+    opening.onupgradeneeded = ({oldVersion}) => {
       const database = opening.result;
-      database.createObjectStore('meta');
-      database.createObjectStore('sessions',{keyPath:'id'});
-      const sets = database.createObjectStore('sets',{keyPath:'id'});
-      sets.createIndex('exercise','exerciseId');
-      for (const row of comparison) sets.add(row);
+      if (oldVersion < 1) {
+        database.createObjectStore('meta');
+        database.createObjectStore('sessions',{keyPath:'id'});
+        const sets = database.createObjectStore('sets',{keyPath:'id'});
+        sets.createIndex('exercise','exerciseId');
+        for (const row of comparison) sets.add(row);
+      }
+      if (oldVersion < 2) {
+        database.createObjectStore('gyms',{keyPath:'id'});
+        database.createObjectStore('gymSelection');
+      }
     };
-    opening.onsuccess = () => resolve(opening.result);
+    opening.onsuccess = () => blocked ? opening.result.close() : resolve(opening.result);
     opening.onerror = () => reject(opening.error);
     // An upgrade can be unblocked by closing or reloading other tabs.
-    opening.onblocked = () => reject(new Error('Database upgrade blocked'));
+    opening.onblocked = () => {
+      blocked = true;
+      reject(new Error('Database upgrade blocked'));
+    };
   });
   db.onversionchange = () => db.close();
 
@@ -77,6 +117,42 @@ export async function openWorkoutStore() {
     return defaultTemplate();
   }
   return {
+    readGyms: () => run('readonly', async (gyms,selection) => ({
+      profiles:await request(gyms.getAll()), selection:await readGymSelection(selection)
+    }),gymStores),
+    readGym: id => run('readonly', gyms => request(gyms.get(gymId(id))),['gyms']),
+    createGym: (id,draft) => run('readwrite', async gyms => {
+      gymId(id);
+      const fields = validateGymDraft(draft);
+      const current = await request(gyms.get(id));
+      if (current) return current.revision === 1 && sameDraft(current,fields)
+        ? {status:'unchanged',profile:current} : {status:'stale',profile:current};
+      const profile = {id,revision:1,...fields};
+      await request(gyms.add(profile));
+      return {status:'saved',profile};
+    },['gyms']),
+    editGym: (id,expectedRevision,draft) => run('readwrite', async gyms => {
+      gymId(id);
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1) throw new TypeError('Invalid gym revision');
+      const fields = validateGymDraft(draft);
+      const current = await request(gyms.get(id));
+      if (!current) return {status:'missing'};
+      if (current.revision !== expectedRevision) return {status:'stale',profile:current};
+      if (sameDraft(current,fields)) return {status:'unchanged',profile:current};
+      const profile = {id,revision:current.revision+1,...fields};
+      await request(gyms.put(profile));
+      return {status:'saved',profile};
+    },['gyms']),
+    setActiveGym: (expected,id) => run('readwrite', async (gyms,selectionStore) => {
+      if (id !== null) gymId(id);
+      const current = await readGymSelection(selectionStore);
+      if (current.id !== expected?.id || current.revision !== expected?.revision) return {status:'stale',selection:current};
+      if (current.id === id) return {status:'unchanged',selection:current};
+      if (id !== null && !(await request(gyms.get(id)))) return {status:'missing',selection:current};
+      const selection = {id,revision:current.revision+1};
+      await request(selectionStore.put(selection,activeGymKey));
+      return {status:'saved',selection};
+    },gymStores),
     readPrCelebrations: () => run('readonly',readPrCelebrations,['meta']),
     setPrCelebrations: (expected,next) => run('readwrite', async meta => {
       if (typeof expected !== 'boolean' || typeof next !== 'boolean') throw new TypeError('Expected boolean preference values');
