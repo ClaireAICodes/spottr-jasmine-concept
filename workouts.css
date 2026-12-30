@@ -67,7 +67,7 @@ main:has(> .workouts-screen) {overflow:auto;scroll-padding:12px;}
 @media(max-width:365px) {.workouts-screen {padding-inline:12px;}}
 @media(min-width:860px) {
   .workouts-screen {padding-inline:36px;}
-  .workouts-screen .wrap {max-width:1060px;}
+  .workouts-screen .wrap {max-width:calc(1060px - 2 * 36px);}
   .workouts-columns {grid-template-columns:4fr 5fr;gap:44px;}
   .workouts-editor:has(#workout-copy-body) {max-width:590px;margin-inline:auto;}
   .workouts-editor .workouts-plan-form {grid-template-columns:minmax(0,4fr) minmax(0,5fr);column-gap:44px;align-items:start;}

@@ -23,8 +23,9 @@ function gymChooserLabels(profiles) {
   return new Map(profiles.map((p,i)=>[p.id,unique?labels[i]:`${i+1}. ${labels[i]}`]));
 }
 const association = (profiles,id) => id===null ? 'No gym' : profiles.find(p=>p.id===id)?.name ?? 'Gym unavailable';
-const setSpine = rows => `<span class="workouts-spine" aria-hidden="true">${rows.map(line=>
-  `<span>${line.slots.slice(0,12).map(()=>'<i></i>').join('')}${line.slots.length>12?'…':''}</span>`).join('')}</span>`;
+const setSpine = rows => rows.reduce((count,line)=>count+line.slots.length,0)>20 ? '' :
+  `<span class="workouts-spine" aria-hidden="true">${rows.map(line=>
+    `<span>${line.slots.map(()=>'<i></i>').join('')}</span>`).join('')}</span>`;
 const params = rows => rows.map(({key,exerciseId,slots})=>({key,exerciseId,slots:slots.map(slot=>({key:slot.key,kg:String(slot.targetKg),reps:String(slot.targetReps)}))}));
 
 export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPersonal}) {
@@ -134,7 +135,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
         const gym=profiles.find(p=>p.id===row.gymId);
         area.innerHTML=`<div class="workouts-columns"><div class="workouts-card"><strong class="lab">${row.state==='draft'?'Personal · Draft':'Personal workout'}</strong>
           <h1 tabindex="-1" dir="auto">${escape(row.name)}</h1><p>${escape(gym?gymLabel(profiles,gym):association(profiles,row.gymId))}</p>
-          <div class="workouts-detail-actions"><button class="link" id="workout-edit">Edit workout</button></div></div><section><h2>Plan</h2>${planned?`<p>${row.rows.length} exercises · ${planned} sets</p>`:''}${row.rows.length?`<ol class="workouts-plan">${row.rows.map(line=>`<li><b dir="auto">${escape(names.get(line.exerciseId) ?? 'Exercise unavailable')}</b>${setSpine([line])}<ul>${line.slots.map(slot=>`<li>${slot.targetKg} kg × ${slot.targetReps} reps</li>`).join('')}</ul></li>`).join('')}</ol>`:'<p>No exercises planned.</p>'}</section></div>`;
+          <div class="workouts-detail-actions"><button class="link" id="workout-edit">Edit workout</button></div></div><section><h2>Plan</h2>${planned?`<p>${row.rows.length} exercises · ${planned} sets</p>`:''}${row.rows.length?`<ol class="workouts-plan">${row.rows.map(line=>`<li><b dir="auto">${escape(names.get(line.exerciseId) ?? 'Exercise unavailable')}</b>${planned<=20?setSpine([line]):''}<ul>${line.slots.map(slot=>`<li>${slot.targetKg} kg × ${slot.targetReps} reps</li>`).join('')}</ul></li>`).join('')}</ol>`:'<p>No exercises planned.</p>'}</section></div>`;
         document.title=`${row.name} · Spottr`;
         const editButton=$('workout-edit');
         editButton.onclick=event=>push('workout-edit',row.id,event.currentTarget);

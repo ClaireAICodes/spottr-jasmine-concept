@@ -35,4 +35,4 @@
   .template-review .stub .actions button{flex:1 1 0;min-width:44px;padding-inline:5px;font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){.stub button:hover,.stub button:active,.adjust:hover,.adjust:active,.outline:hover,.outline:active{transform:none!important}}
-.template-review:has(#copy-error:not(:empty)) {padding-bottom:calc(48px + env(safe-area-inset-bottom));}
+.template-review:has(.dock):has(#copy-error:not(:empty)) {padding-bottom:calc(48px + env(safe-area-inset-bottom));}
