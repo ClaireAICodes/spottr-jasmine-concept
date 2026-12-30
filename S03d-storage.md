@@ -1,0 +1,20 @@
+# S03d — personal workout storage seam
+
+A **draft** is a saved name and gym choice without a lineup. A **ready template** has an ordered lineup of **occurrences**, each with at least one **planned slot**. An occurrence links a shared exercise; two occurrences of one exercise are not interchangeable. A slot owns one planned kg × reps pair. Neither an occurrence nor a slot is identified by its current position.
+
+## Interface (`openWorkoutStore` in `save.mjs`)
+
+- `readPersonalTemplates()` lists personal records only. `readPersonalTemplate(id)` returns the record or `undefined`; an IndexedDB failure rejects instead of appearing empty/missing. Neither read seeds data or reads live dependencies.
+- `savePersonalTemplate({id,operationId,expectedRevision,name,gymId,rows})`: use `expectedRevision:null` only for create. Pass an explicit saved gym ID or `null` for No gym. Pass the complete ordered array, with `{key,exerciseId,slots:[{key,kg,reps}]}` per occurrence. Slot inputs are raw strings validated by `workout.mjs`; output stores numeric `targetKg` and `targetReps`. Allocate opaque IDs (e.g. `crypto.randomUUID()`) once for new occurrences/slots; keep them on edits, moves and retry, and never recycle removed keys. Existing occurrence keys cannot be relinked to another exercise, nor existing slot keys moved across occurrences. The caller chooses Save draft by submitting an explicitly empty array. Promotion and demotion retain the template ID and advance its revision.
+- `duplicatePersonalTemplate({id,operationId,sourceId,sourceRevision,name,gymId})`: allocate a new destination template ID before submitting. Pass an explicit saved destination gym ID (same as source only if deliberately chosen). The transaction validates the source and its dependencies, gives the copy revision 1 and allocates fresh occurrence and slot IDs. It preserves exercise IDs and ordered numeric targets, not exercise text or media snapshots.
+- `saved` is reported only after commit. Retry with the same operation ID and same input when a transaction aborts or the outcome is uncertain. A matching committed receipt yields `unchanged` and the **current** target record (possibly newer), or `missing` if removed; it does not replay the mutation. Reusing a committed operation ID for different input returns `operation-conflict`. Use a new operation ID after changing intent. Other recoverable results: `missing`, `stale`, `identity-conflict`, `gym-unavailable`, `exercise-unavailable`, and `invalid-source`. Malformed input and storage failures reject.
+
+## Persistence and release boundaries
+
+IndexedDB stays at **v4**: two additive key namespaces in existing `meta` (`workout:personal:` and `workout:intent:`). The template aggregate and its normalized operation receipt commit in one strict transaction with live gym/exercise membership and revision checks. Receipts are retained for replay, one per successful write; there is no pruning policy in this slice. No new store, index, migration, seed, network write, media mutation, or active/history write. The demo key, service worker and existing v19 handover guard code are unchanged.
+
+This does **not** connect personal templates to the Workouts UI or Start. The later Start transaction must recheck live links and media, snapshot title/gym/lineup/targets and source identity, respect an existing active session, and integrate explicit source-revision consent safely. Also open: exact-candidate installed/offline shell handover and upgrade, UI fidelity and device checks, and independent acceptance.
+
+## Evidence
+
+Run `node --test tests/*.test.mjs` and, with Playwright and Chrome available, `node tests/template-authoring-browser.cjs` and `node tests/media-storage-browser.cjs`. The authoring test loads modules before networking is disabled, exercises real Chrome IndexedDB offline, then reopens at the same origin; it does not install or upgrade a service worker. The media test exercises the existing v3→v4 blocked-upgrade and storage regression, not an S03d release handover.

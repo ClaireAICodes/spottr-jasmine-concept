@@ -61,6 +61,18 @@ export function retainsTemplateIdentity(before, after) {
   });
 }
 
+export function duplicatePlannedRows(rows) {
+  const allocated = new Set(rows.flatMap(row=>[row.key,...row.slots.map(slot=>slot.key)]));
+  function newKey() {
+    let key;
+    do { key = crypto.randomUUID(); } while (allocated.has(key));
+    allocated.add(key);
+    return key;
+  }
+  return rows.map(({exerciseId,slots})=>({key:newKey(),exerciseId,
+    slots:slots.map(slot=>({key:newKey(),...copyTarget(slot)}))}));
+}
+
 function mapping(session, source) {
   return usableTemplate(source) && session.lineup && sameKeys(session.lineup.map(row=>row.sourceKey),source.rows.map(row=>row.key)) &&
     sameKeys(session.order,session.lineup.map(row=>row.id)) &&

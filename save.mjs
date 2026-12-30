@@ -1,5 +1,5 @@
 import {comparison, defaultTemplate, demo, newSession, plannedSet, records, savedSetId, transition, validate} from './workout.mjs';
-import {adjustTarget, decideTemplate, personalFields, plannedRows, retainsTemplateIdentity, templateIdentity, usableTemplate} from './template.mjs';
+import {adjustTarget, decideTemplate, duplicatePlannedRows, personalFields, plannedRows, retainsTemplateIdentity, templateIdentity, usableTemplate} from './template.mjs';
 import {normalizeExerciseDraft, searchExercises} from './exercise.mjs';
 
 const stores = ['meta','sessions','sets'];
@@ -351,6 +351,25 @@ export async function openWorkoutStore() {
         const revision = (current?.revision ?? 0)+1;
         if (!Number.isSafeInteger(revision)) throw new RangeError('Workout revision exhausted');
         return {status:'saved',template:{id,revision,origin:'personal',state:rows.length?'ready':'draft',...fields,rows}};
+      });
+    },
+    duplicatePersonalTemplate: async input => {
+      const {id,operationId,sourceId,sourceRevision} = input;
+      templateIdentity(sourceId);
+      if (id === sourceId) throw new TypeError('Copy requires a new workout ID');
+      if (!Number.isSafeInteger(sourceRevision) || sourceRevision < 1) throw new TypeError('Invalid workout source revision');
+      if (input.gymId === null || input.gymId === undefined) throw new TypeError('Choose a saved destination gym');
+      const fields = personalFields(input);
+      return writePersonal(id,operationId,{kind:'copy',sourceId,sourceRevision,fields},async (current,meta,gyms,exercises) => {
+        if (current) return {status:'stale',template:current};
+        const source = await readPersonal(meta,sourceId);
+        if (!source) return {status:'missing'};
+        if (source.revision !== sourceRevision) return {status:'stale',template:source};
+        if (source.state !== 'ready' || !usableTemplate(source)) return {status:'invalid-source'};
+        const blocked = await checkWorkoutLinks(source.rows,source.gymId,gyms,exercises);
+        if (blocked) return blocked;
+        if (!(await request(gyms.get(fields.gymId)))) return {status:'gym-unavailable',gymId:fields.gymId};
+        return {status:'saved',template:{id,revision:1,origin:'personal',state:'ready',...fields,rows:duplicatePlannedRows(source.rows)}};
       });
     },
     readExercises: (query = '') => run('readonly', async exercises =>
