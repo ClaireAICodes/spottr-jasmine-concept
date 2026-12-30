@@ -23,7 +23,7 @@ const server=createServer((req,res)=>{
     if (evidence) mkdirSync(evidence,{recursive:true});
     for (const width of [320,860,1280]) {
       online=true;
-      const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:'reduce'});
+      const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:width<1280?'reduce':'no-preference',hasTouch:width<1280});
       const page=await context.newPage();
       page.setDefaultTimeout(6000);
       const capture=async name=>{if (evidence) await page.screenshot({path:join(evidence,`${width}-${name}.png`)});};
@@ -63,7 +63,10 @@ const server=createServer((req,res)=>{
       await text('Couldn’t read personal workouts.');
       assert.equal(await $('workouts-count').count(),0);
       await $('workouts-retry').click();await text('No personal workouts yet.');await fit();
-      await $('workout-demo').waitFor(); await capture('empty-roster');
+      await $('workout-demo').waitFor();
+      assert.ok(await page.getByText('Fictional demo',{exact:true}).last().isVisible());
+      assert.ok(await page.locator('.workouts-demo h2').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
+      await capture('empty-roster');
       await $('workout-new').click();await heading('New workout'); await capture('new');
       await $('workout-name').fill('  My upper body  ');
       await $('workout-save').click();await focused('workout-gym');
@@ -124,7 +127,14 @@ const server=createServer((req,res)=>{
       await $('workout-copy-save').click();await focused('workout-copy-gym');
       await $('workout-copy-cancel').click();await heading('Training plan');await focused('workout-duplicate');
       assert.equal((await store('readPersonalTemplates')).length,2);
-      await $('workout-edit').click();await heading('Edit workout'); await $('workout-name').waitFor(); await capture('edit');
+      await $('workout-edit').click();await heading('Edit workout'); await $('workout-name').waitFor();
+      const layout=await page.evaluate(()=>{
+        const a=document.querySelector('.workouts-metadata').getBoundingClientRect();
+        const b=document.querySelector('.workouts-lineup').getBoundingClientRect();
+        return {gap:b.left-a.right,ratio:a.width/b.width};
+      });
+      if (width>=860) {assert.ok(Math.abs(layout.gap-44)<1);assert.ok(Math.abs(layout.ratio-0.8)<0.01);}
+      await capture('edit');
       assert.equal(await $('workout-gym-choice').innerText(),'Yard · East Pier');
       await $('workout-name').fill('Unsaved local title');
       assert.equal((await store('savePersonalTemplate',{...write,operationId:'elsewhere',expectedRevision:1,name:'Updated elsewhere'})).status,'saved');
@@ -216,6 +226,16 @@ const server=createServer((req,res)=>{
       await options(slots.nth(1)).press('Space');await command('Move up').press('Enter');
       assert.equal(await kg(0).getAttribute('id'),secondSlot);
       await addExercise.click();await choose();
+      await kg(2).fill('999.99');await reps(2).fill('999');
+      await slots.nth(2).evaluate(row=>row.scrollIntoView({block:'center',behavior:'instant'}));
+      assert.ok(await slots.nth(2).evaluate(row=>[...row.querySelectorAll('input,button')].every(el=>{
+        const r=el.getBoundingClientRect();
+        if(r.width<44 || r.height<44) return false;
+        if(el.tagName!=='INPUT') return true;
+        const css=getComputedStyle(el), ctx=document.createElement('canvas').getContext('2d');ctx.font=css.font;
+        return ctx.measureText(el.value).width<=el.clientWidth-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight);
+      })));
+      await capture('max-numbers');
       await kg(2).fill('17.25');await reps(2).fill('12');
       const repeat=page.locator('.workout-occurrence').nth(1).locator('.workout-occurrence-head');
       const repeatOptions=await options(repeat).getAttribute('id');
@@ -412,6 +432,8 @@ const server=createServer((req,res)=>{
       await page.getByRole('button',{name:'Reload workout'}).click();await heading('Missing link check');
       assert.equal(await $('workout-start').count(),0);
       await $('workout-detail-back').click();await heading('Workouts');
+      await store('createGym','separate-active',{name:'Other gym',address:'Pier 9'});
+      await store('setActiveGym',(await store('readGyms')).selection,'separate-active');
       await store('createGym','session-gym',{name:'Frozen gym',address:'Pier 3'});
       await page.evaluate(async()=>{
         const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
@@ -441,10 +463,24 @@ const server=createServer((req,res)=>{
       await store('editGym','session-gym',1,{name:'New gym',address:'Pier 4'});
       assert.deepEqual((await store('read')).current,snap);
       assert.equal(await page.evaluate(async()=> (await window.fixtureStore.readMediaAsset('frozen-photo')).blob.size>0),true);
+      const resumeLayout=async (tab,title,key)=>{
+        await tab.getByRole('heading',{name:title,exact:true,level:1}).waitFor();
+        await tab.locator('#my-gyms b').getByText('Other gym',{exact:true}).waitFor();
+        assert.equal(await tab.locator('#my-gyms small').textContent(),'Workout: Frozen gym');
+        assert.match(await tab.locator('#open').innerText(),/^Resume workout/);
+        assert.ok(await tab.evaluate(()=>{
+          const h=document.querySelector('.art h1').getBoundingClientRect();
+          const art=document.querySelector('.art img').getBoundingClientRect();
+          const resume=document.querySelector('#open').getBoundingClientRect();
+          return h.right<=art.left && h.bottom<=resume.top && resume.bottom<=innerHeight &&
+            document.documentElement.scrollWidth<=innerWidth;
+        }));
+        if (evidence) await tab.screenshot({path:join(evidence,`${width}-resume-${key}.png`)});
+      };
       const resumed=await context.newPage();
       try {
         assert.equal((await resumed.goto(page.url())).fromServiceWorker(),true);
-        await resumed.getByRole('heading',{name:'Frozen plan',exact:true}).waitFor();
+        await resumeLayout(resumed,'Frozen plan','short');
         await resumed.getByText('Frozen gym',{exact:true}).waitFor();
         await resumed.locator('#open').click();
         await resumed.getByRole('heading',{name:'Frozen press',exact:true}).waitFor();
@@ -468,6 +504,22 @@ const server=createServer((req,res)=>{
       assert.deepEqual(await store('readPersonalTemplate',personal.id),changedSource.template);
       assert.deepEqual((await store('read')).template,started.template);
       assert.deepEqual((await store('read')).history,started.history);
+      let session=adjusted;
+      await store('editGym','session-gym',2,{name:'Frozen gym',address:'Pier 3'});
+      for (const [key,title] of [['long','Frozen strength plan for the second training block'],['unbroken','FrozenStrengthPlanForTheSecondTrainingBlock']]) {
+        while(session.phase==='ready') session=(await store('change',session,'skip-exercise')).session;
+        await store('change',session,'finish');
+        const id=`title-${key}`;
+        await store('savePersonalTemplate',{...personal,id,name:title,operationId:id,rows:rows.map(r=>({...r,exerciseId:'press'}))});
+        await page.reload();await $('rail-workouts').click();await $(`workout-row-${id}`).click();
+        await $('workout-start').click();await $('start').waitFor();
+        session=(await store('read')).current;
+        const cold=await context.newPage();
+        try {
+          assert.equal((await cold.goto(page.url())).fromServiceWorker(),true);
+          await resumeLayout(cold,title,key);
+        } finally {await cold.close();}
+      }
       assert.deepEqual(errors,[]);
       await context.close();
       console.log(`Chrome ${browser.version()} ${width}px: offline metadata, lineup, copy, demo, personal Start, stale revision, exact frozen identities/targets/media, cold Resume, removed source fails closed`);

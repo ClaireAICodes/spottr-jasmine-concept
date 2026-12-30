@@ -147,7 +147,7 @@ async function exercisePersonalConsent({browser,url,abortNext,denyOrigin}) {
 
 async function exercisePersonalOrder({browser,url,abortNext,denyOrigin}) {
   for (const [mode,width] of [['retry',320],['retry',860],['retry',1280],['accept',1280],['decline',320],['ignore',1280],['conflict',1280]]) {
-    const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:'reduce'});
+    const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:width<1280?'reduce':'no-preference',hasTouch:width<1280});
     try {
       const page=await context.newPage(), $=controls(page), errors=[];
       page.on('pageerror',error=>errors.push(error.message));
