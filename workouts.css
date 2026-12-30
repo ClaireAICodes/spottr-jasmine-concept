@@ -45,7 +45,6 @@ main:has(> .workouts-screen) {overflow:auto;scroll-padding:12px;}
 .workouts-editor input {min-height:46px;}
 .workouts-save-actions .btn {width:100%;}
 .workouts-editor .workouts-metadata {align-content:start;}
-.workouts-lineup > h2 {margin-bottom:8px;}
 .workouts-editor form p {margin:0;}
 .workouts-editor form p:empty,.workouts-editor form div[role=alert]:empty {display:none;}
 .workouts-editor input,.workouts-editor select {display:block;width:100%;min-width:0;margin-top:5px;padding:10px;font:inherit;border:2px solid var(--ink);border-radius:10px;background:white;}
@@ -71,5 +70,51 @@ main:has(> .workouts-screen) {overflow:auto;scroll-padding:12px;}
   .workouts-columns {grid-template-columns:4fr 5fr;gap:44px;}
   .workouts-editor:has(#workout-copy-body) {max-width:590px;margin-inline:auto;}
   .workouts-editor .workouts-plan-form {grid-template-columns:minmax(0,4fr) minmax(0,5fr);column-gap:44px;align-items:start;}
-  .workouts-save-actions {grid-column:1/-1;}
+}
+
+/* Compact scorebook: only the New/Edit authoring surface. */
+.workouts-screen:has(.workouts-authoring) {padding-top:calc(8px + env(safe-area-inset-top));}
+.workouts-screen .wrap:has(> .workouts-authoring) {padding-top:0;}
+.workouts-authoring {width:100%;max-width:590px;margin-inline:auto;}
+.workouts-authoring #workout-editor-back {min-height:48px;padding-inline:0;text-align:start;}
+.workouts-authoring > h1 {margin:7px 0 14px;font-size:32px;line-height:1.06;}
+.workouts-authoring .workouts-plan-form {row-gap:16px;}
+.workouts-authoring .workouts-metadata label {min-height:0;font-size:12px;line-height:1.4;font-weight:900;letter-spacing:.07em;text-transform:uppercase;}
+.workouts-authoring .workouts-metadata :is(input,select) {height:auto;margin-top:4px;padding:8px 14px;min-height:46px;text-align:start;letter-spacing:normal;}
+.workouts-authoring #workout-name {font-weight:700;}
+.workouts-authoring .workouts-metadata p:not(:empty) {margin-top:4px;font-size:14px;}
+.workouts-gym-field {position:relative;}
+.workouts-select-probe {position:absolute;inline-size:0;block-size:0;overflow:hidden;visibility:hidden;}
+.workouts-select-probe > span {display:block;width:max-content;white-space:nowrap;}
+.workout-plan-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;}
+.workout-plan-heading h2 {font:900 12px/1.4 Arial,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:var(--grey);}
+.workout-plan-count {display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 8px;text-align:end;}
+.workout-plan-count .workouts-spine {margin:0;}
+#workout-plan-spine:empty {display:none;}
+#workout-plan-tally {color:var(--grey);font-size:12px;}
+.workouts-authoring .workout-occurrence {padding-block:8px;}
+.workouts-authoring .workout-occurrence-head h3 {font-size:20px;line-height:1.24;}
+.workouts-authoring .workout-occurrence-head .exercise-bib {display:inline-block;white-space:nowrap;}
+.workouts-authoring :is(.workout-slot,.workout-slot-head) {text-align:center;align-items:center;margin:7px 0 0;}
+.workouts-authoring .workout-slot-head {font-size:12px;text-transform:uppercase;letter-spacing:.015em;margin-top:3px;}
+.workouts-authoring .workout-slot {font-weight:700;}
+.workouts-authoring .workout-slot input {height:auto;min-height:46px;padding:6px 1px;font-size:18px;font-weight:700;text-align:center;letter-spacing:normal;}
+.workouts-authoring .workout-slot small {text-align:start;}
+.workouts-authoring .workout-options {flex:none;width:46px;height:46px;padding:0;font-size:20px;border:0;border-radius:11px;background:#e9eefc;}
+.workouts-authoring .workout-occurrence-head .workout-options {color:white;background:var(--blue);}
+.workouts-authoring [id^=workout-add-]:not(#workout-add-exercise) {padding-inline-start:0;}
+.workouts-authoring #workout-add-exercise {width:100%;margin-block:4px 16px;border:2px dashed var(--blue);border-radius:11px;}
+.workouts-authoring #workout-save-recovery {display:grid;gap:10px;scroll-margin-block:8px;}
+.workouts-authoring :is(select:focus-visible,#workout-save-error:focus,.workout-occurrence h3:focus-visible) {outline:4px solid #a42376;outline-offset:2px;}
+@media (max-width:310px) {#workout-plan-spine {display:none;}}
+@media (max-width:365px) {
+  .workouts-authoring .workout-occurrence-head {align-items:flex-start;}
+  .workouts-authoring .workout-occurrence-head h3 {font-size:18px;}
+}
+@media (min-width:860px) {
+  .workouts-authoring {max-width:988px;}
+  .workouts-screen:has(.workouts-authoring) {padding-top:calc(30px + env(safe-area-inset-top));}
+  .workouts-authoring > h1 {font-size:46px;}
+  .workouts-authoring :is(.workout-slot,.workout-slot-head) {grid-template-columns:46px repeat(2,minmax(0,1fr)) 46px;column-gap:14px;}
+  .workouts-authoring .workout-occurrence-head h3 {font-size:23px;}
 }

@@ -23,7 +23,7 @@ const server=createServer((req,res)=>{
     if (evidence) mkdirSync(evidence,{recursive:true});
     for (const width of [320,860,1280]) {
       online=true;
-      const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:width<1280?'reduce':'no-preference',hasTouch:width<1280});
+      const context=await browser.newContext({viewport:{width,height:width===320?568:width===860?720:800},reducedMotion:width<1280?'reduce':'no-preference',hasTouch:width<1280});
       const page=await context.newPage();
       page.setDefaultTimeout(6000);
       const capture=async name=>{if (evidence) await page.screenshot({path:join(evidence,`${width}-${name}.png`)});};
@@ -34,6 +34,13 @@ const server=createServer((req,res)=>{
       const focused=id=>page.waitForFunction(id=>document.activeElement.id===id,id);
       const text=label=>page.getByText(label,{exact:true}).waitFor();
       const fit=()=>page.evaluate(()=>{const main=document.querySelector('main');if(main.scrollWidth>main.clientWidth || document.documentElement.scrollWidth>innerWidth) throw new Error('Horizontal overflow');});
+      const recoveryVisible=()=>page.evaluate(()=>{
+        const main=document.querySelector('main').getBoundingClientRect();
+        return ['workout-save-error','workout-save'].every(id=>{
+          const box=document.getElementById(id).getBoundingClientRect();
+          return box.top>=main.top && box.bottom<=Math.min(main.bottom,innerHeight);
+        });
+      });
       const store=(method,...args)=>page.evaluate(async ([method,args])=>{
         window.fixtureStore ??= await (await import('./save.mjs')).openWorkoutStore();
         return window.fixtureStore[method](...args);
@@ -44,7 +51,7 @@ const server=createServer((req,res)=>{
       assert.deepEqual(await page.locator('.primary-rail button').allTextContents(),['Home','Exercises','Workouts','History','Settings']);
       await context.setOffline(true);online=false;
       assert.equal(await page.evaluate(()=>fetch('uncached').then(()=>false,()=>true)),true);
-      for (const asset of ['workouts.css','workouts-view.mjs','app.mjs','gym-view.mjs','copy.css','states.css']) {
+      for (const asset of ['workouts.css','workouts-view.mjs','exercise-view.mjs','app.mjs','gym-view.mjs','copy.css','states.css']) {
         const bytes=await page.evaluate(async name=>Array.from(new Uint8Array(await (await fetch(name)).arrayBuffer())),asset);
         assert.deepEqual(Buffer.from(bytes),readFileSync(join(__dirname,'..',asset)));
       }
@@ -67,10 +74,14 @@ const server=createServer((req,res)=>{
       assert.ok(await page.getByText('Fictional demo',{exact:true}).last().isVisible());
       assert.ok(await page.locator('.workouts-demo h2').evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
       await capture('empty-roster');
-      await $('workout-new').click();await heading('New workout'); await capture('new');
+      await $('workout-new').click();await heading('New workout');await $('workout-name').waitFor();await capture('new');
+      await text('No gyms saved. Add a gym from Home, or choose No gym.');
+      await $('workout-save').press('Enter');await focused('workout-name');
+      await text('Enter a workout name.');
       await $('workout-name').fill('  My upper body  ');
       await $('workout-save').click();await focused('workout-gym');
       await $('workout-gym').selectOption({label:'No gym'});
+      assert.equal(await $('workout-gym-choice').innerText(),'');
       await $('workout-name').focus();await page.keyboard.press('End');
       const caret=await $('workout-name').evaluate(el=>el.selectionStart);
       if (width===1280) await page.evaluate(()=>{
@@ -113,6 +124,8 @@ const server=createServer((req,res)=>{
       await store('createGym','east',{name:'Yard',address:'East Pier'});
       await store('createGym','west',{name:'Yard',address:'West Pier'});
       await store('setActiveGym',{id:null,revision:0},'east');
+      const longGym='Training Center · 115 Harbourfront Avenue, beside the east entrance and ferry terminal';
+      await store('createGym','long-gym',{name:'Training Center',address:'115 Harbourfront Avenue, beside the east entrance and ferry terminal'});
       await store('createExercise','press',{name:'Seated press',category:'Push'});
       const rows=[{key:'pass-one',exerciseId:'press',slots:[{key:'warm',kg:'20',reps:'15'},{key:'work',kg:'37.5',reps:'8'}]},
         {key:'pass-two',exerciseId:'press',slots:[{key:'drop',kg:'17.25',reps:'12'}]}];
@@ -135,7 +148,33 @@ const server=createServer((req,res)=>{
       });
       if (width>=860) {assert.ok(Math.abs(layout.gap-44)<1);assert.ok(Math.abs(layout.ratio-0.8)<0.01);}
       await capture('edit');
-      assert.equal(await $('workout-gym-choice').innerText(),'Yard · East Pier');
+      assert.equal(await $('workout-gym-choice').innerText(),'');
+      const compact=await page.evaluate(()=>{
+        const main=document.querySelector('main');
+        const first=document.querySelector('.workout-occurrence');
+        const headers=[...first.querySelectorAll('.workout-slot-head > span')];
+        const center=el=>{const box=el.getBoundingClientRect();return box.left+box.width/2;};
+        return {scroll:main.scrollTop,limit:Math.min(main.getBoundingClientRect().bottom,innerHeight),
+          bottoms:[...first.querySelectorAll('.workout-slot')].map(row=>row.getBoundingClientRect().bottom),
+          aligned:[...first.querySelectorAll('.workout-slot')].every(row=>headers.every((el,i)=>Math.abs(center(el)-center(row.children[i]))<1)),
+          targets:[...first.querySelectorAll('input,button')].every(el=>{const r=el.getBoundingClientRect();return r.width>=44 && r.height>=44;})};
+      });
+      console.log('Compact edit:',width,JSON.stringify(compact));
+      assert.equal(compact.scroll,0);
+      assert.equal(compact.bottoms.length,2);
+      assert.ok(compact.bottoms.every(bottom=>bottom<=compact.limit) && compact.aligned && compact.targets);
+      const firstMenu=page.getByRole('button',{name:'Exercise 1, Seated press options',exact:true});
+      await firstMenu.press('Enter');
+      await page.getByRole('dialog',{name:'Exercise 1, Seated press options'}).waitFor();
+      await page.keyboard.press('Escape');await focused('workout-options-pass-one');
+      await $('workout-gym').selectOption({label:longGym});
+      await $('workout-gym-choice').getByText(longGym,{exact:true}).waitFor();
+      await $('workout-name').fill('TrainingPlanForTheSecondTrainingBlockIncludingEverySingleOccurrence');
+      await fit();await capture('long-edit');
+      await $('workout-gym').selectOption({label:'No gym'});
+      assert.equal(await $('workout-gym-choice').innerText(),'');
+      await $('workout-gym').selectOption({label:'Yard · East Pier'});
+      assert.equal(await $('workout-gym-choice').innerText(),'');
       await $('workout-name').fill('Unsaved local title');
       assert.equal((await store('savePersonalTemplate',{...write,operationId:'elsewhere',expectedRevision:1,name:'Updated elsewhere'})).status,'saved');
       await $('workout-save').click();await focused('workout-save-error');
@@ -182,12 +221,14 @@ const server=createServer((req,res)=>{
         await press.press('Enter');await $('exercise-pick').press('Enter');
         await page.waitForFunction(()=>document.activeElement.id.startsWith('workout-heading-'));
       };
-      await addExercise.click();await query.fill('push');await press.press('Enter');
+      await addExercise.click();await heading('Add exercise');await text('Open a lift to check its setup.');
+      await query.fill('push');await capture('picker');await press.press('Enter');
       await $('exercise-back').click();await page.waitForFunction(()=>document.activeElement.dataset.exerciseId==='press');
       assert.equal(await query.inputValue(),'push');await fit();
       await choose();await kg(0).fill('0');await reps(0).fill('1.2');
       await addExercise.click();assert.equal(await query.inputValue(),'push');
       await $('exercise-picker-cancel').click();await focused('workout-add-exercise');
+      assert.equal(await kg(0).inputValue(),'0');
       assert.equal(await reps(0).inputValue(),'1.2');
       await addExercise.click();await $('exercise-new').click();
       await $('exercise-name').fill('Library only');await $('exercise-save').click();
@@ -277,10 +318,13 @@ const server=createServer((req,res)=>{
           return request;
         };
       });
+      if (width===320) await page.setViewportSize({width,height:300});
       await $('workout-save').click();await focused('workout-save-error');
       assert.deepEqual(await store('readPersonalTemplate',draft.id),draft);
+      assert.ok(await recoveryVisible());await capture('retry-before-tab');
       await page.keyboard.press('Tab');await focused('workout-save');await page.keyboard.press('Enter');
       await text('17.25 kg × 12 reps');await text('37.5 kg × 8 reps');
+      if (width===320) await page.setViewportSize({width,height:568});
       const promoted=await store('readPersonalTemplate',draft.id);
       assert.equal(promoted.state,'ready');assert.equal(promoted.revision,2);
       assert.deepEqual(promoted.rows.map(r=>[r.exerciseId,r.slots[0].targetKg,r.slots[0].targetReps]),[['press',17.25,12],['press',37.5,8]]);
@@ -299,6 +343,8 @@ const server=createServer((req,res)=>{
       await store('change',current,'finish');await store('start');
       const frozen=await store('read'), shared=await store('readExercises');
       assert.equal(frozen.history.length,1);assert.ok(frozen.current);
+      await $('rail-exercises').click();await heading('Exercises');await text('All gyms · On this device');
+      assert.equal(await $('exercise-picker-cancel').count(),0);
       const remove=(table,...keys)=>page.evaluate(([table,keys])=>new Promise((resolve,reject)=>{
         const request=indexedDB.open(`spottr-s01:${location.pathname}`);
         request.onerror=()=>reject(request.error);
@@ -405,7 +451,7 @@ const server=createServer((req,res)=>{
       await $('workout-copy-cancel').click();await heading('Workout unavailable');
       await $('workout-detail-back').click();await $('workouts-count').waitFor();
       await store('savePersonalTemplate',{id:'gym-free',operationId:'gym-free-seed',expectedRevision:null,name:'Gym-free source',gymId:null,rows});
-      await remove('gyms','east','west','west-marker');
+      await remove('gyms','east','west','west-marker','long-gym');
       await page.reload();await $('workout-row-gym-free').click();await duplicate();
       await text('No gyms saved. Add one from Home, then duplicate again.');
       assert.equal(await $('workout-copy-save').isVisible(),false);await fit();
@@ -470,9 +516,10 @@ const server=createServer((req,res)=>{
         assert.match(await tab.locator('#open').innerText(),/^Resume workout/);
         assert.ok(await tab.evaluate(()=>{
           const h=document.querySelector('.art h1').getBoundingClientRect();
-          const art=document.querySelector('.art img').getBoundingClientRect();
+          const art=document.querySelector('.art img')?.getBoundingClientRect();
           const resume=document.querySelector('#open').getBoundingClientRect();
-          return h.right<=art.left && h.bottom<=resume.top && resume.bottom<=innerHeight &&
+          const titleFits=art?h.right<=art.left:h.right<=document.querySelector('.art').getBoundingClientRect().right;
+          return titleFits && h.bottom<=resume.top && resume.bottom<=innerHeight &&
             document.documentElement.scrollWidth<=innerWidth;
         }));
         if (evidence) await tab.screenshot({path:join(evidence,`${width}-resume-${key}.png`)});

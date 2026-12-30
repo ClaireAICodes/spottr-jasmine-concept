@@ -5,7 +5,7 @@ import {icon} from './primary-rail.mjs';
 import {mountSetupFrames} from './exercise-setup-frames.mjs';
 
 const brand='<b class="brand">spottr<span>.</span></b>';
-const mast=`<div class="exercise-mast"><h1>Exercises</h1><p>All gyms · On this device</p><img src="spot.svg" alt=""></div>`;
+const mast=picker=>`<div class="exercise-mast"><h1>${picker?'Add exercise':'Exercises'}</h1><p>${picker?'Open a lift to check its setup.':'All gyms · On this device'}</p><img src="spot.svg" alt=""></div>`;
 const bib = ({bib}) => `<span class="exercise-bib">#${String(bib).padStart(2,'0')}</span>`;
 const meta = row => `<bdi>${escape(row.category || 'Uncategorised')}</bdi>${row.origin==='imported'?' · Imported':''}`;
 const back = '<button class="link" id="exercise-back">← Back to Exercises</button>';
@@ -83,7 +83,7 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer,pick,r
     reveal(notice.firstElementChild);
   }
   async function list(state) {
-    const panel=show(state.picker?'<button class="link" id="exercise-picker-cancel">← Cancel picker</button>':brand,`<div class="exercise-split"><div>${mast}<div class="exercise-search-area"></div></div><div class="exercise-results" aria-busy="true"><p role="status">Loading exercises…</p></div></div>`, state.picker?undefined:'exercises');
+    const panel=show(state.picker?'<button class="link" id="exercise-picker-cancel">← Cancel picker</button>':brand,`<div class="exercise-split"><div>${mast(state.picker)}<div class="exercise-search-area"></div></div><div class="exercise-results" aria-busy="true"><p role="status">Loading exercises…</p></div></div>`, state.picker?undefined:'exercises');
     if (state.picker) panel.querySelector('#exercise-picker-cancel').onclick=()=>pick(history.state);
     const results=panel.querySelector('.exercise-results');
     const stillHere=()=>panel.isConnected && history.state===state;

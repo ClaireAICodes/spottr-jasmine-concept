@@ -361,7 +361,8 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
   }
   function edit(route) {
     const editing=route.spottr==='workout-edit';
-    const panel=show(`<button class="link" id="workout-editor-back">← Back to ${editing?'workout':'Workouts'}</button><div class="workouts-editor"><h1>${editing?'Edit workout':'New workout'}</h1><div id="workout-form-body"></div></div>`);
+    editor?.gymObserver?.disconnect();
+    const panel=show(`<div class="workouts-editor workouts-authoring"><button class="link" id="workout-editor-back">← Back to ${editing?'workout':'Workouts'}</button><h1>${editing?'Edit workout':'New workout'}</h1><div id="workout-form-body"></div></div>`);
     const area=$('workout-form-body');
     const state=editor={route,panel};
     const id=route.id ?? crypto.randomUUID();
@@ -384,13 +385,14 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
       const library=new Map(exercises.map(row=>[row.id,row]));
       const rows=params(base?.rows ?? []), initialRows=JSON.stringify(rows);
       const blankSlot=()=>({key:crypto.randomUUID(),kg:'',reps:''});
-      area.innerHTML=`<form class="workouts-plan-form" novalidate><div class="workouts-metadata"><label>Name <input id="workout-name" required aria-describedby="workout-name-error"></label><p id="workout-name-error" role="alert"></p>
-        <label>Gym <select id="workout-gym" required aria-describedby="workout-gym-choice workout-gym-error"></select></label>
-        <p id="workout-gym-choice"></p><p id="workout-gym-hint"></p><p id="workout-gym-error" role="alert"></p></div>
-        <section class="workouts-lineup"><h2>Plan</h2><div id="workout-lineup"></div><button type="button" class="link" id="workout-add-exercise">＋ Add exercise</button></section>
-        <div class="workouts-save-actions"><div id="workout-save-error" role="alert"></div><button class="btn" id="workout-save">${base?.rows.length?'Save changes':'Save draft'}</button>
-        <button class="link" id="workout-reload" type="button" hidden>Reload saved version</button>
-        <button class="link" id="workout-cancel" type="button">Cancel</button></div></form>
+      state.gymObserver?.disconnect();
+      area.innerHTML=`<form class="workouts-plan-form" novalidate><div class="workouts-metadata"><div><label for="workout-name">Workout name</label><input id="workout-name" required aria-describedby="workout-name-error"><p id="workout-name-error" role="alert"></p></div>
+        <div class="workouts-gym-field"><label for="workout-gym">Gym</label><select id="workout-gym" required aria-describedby="workout-gym-choice workout-gym-hint workout-gym-error"></select>
+        <span class="workouts-select-probe" aria-hidden="true"><span></span></span><p id="workout-gym-choice"></p><p id="workout-gym-hint"></p><p id="workout-gym-error" role="alert"></p></div></div>
+        <section class="workouts-lineup" aria-labelledby="workout-plan-heading"><div class="workout-plan-heading"><h2 id="workout-plan-heading">Plan</h2><div class="workout-plan-count"><span id="workout-plan-spine"></span><span id="workout-plan-tally"></span></div></div><div id="workout-lineup"></div><button type="button" class="link" id="workout-add-exercise">＋ Add exercise</button>
+        <div class="workouts-save-actions"><div id="workout-save-recovery"><div id="workout-save-error" role="alert"></div><button class="btn" id="workout-save">${base?.rows.length?'Save changes':'Save draft'}</button>
+        <button class="link" id="workout-reload" type="button" hidden>Reload saved version</button></div>
+        <button class="link" id="workout-cancel" type="button">Cancel</button></div></section></form>
         <dialog id="workout-confirm" aria-labelledby="workout-confirm-title"><h2 id="workout-confirm-title"></h2><p></p>
         <button class="btn" id="workout-keep" autofocus>Keep editing</button></dialog>`;
       const name=$('workout-name'), gym=$('workout-gym'), save=$('workout-save'), reload=$('workout-reload');
@@ -402,17 +404,20 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
       const options=key=>`workout-options-${key}`;
       const inputId=(slot,field)=>`workout-${field}-${slot.key}`;
       function renderRows() {
+        const sets=rows.reduce((sum,row)=>sum+row.slots.length,0);
+        $('workout-plan-spine').innerHTML=sets && sets<=4?setSpine(rows):'';
+        $('workout-plan-tally').textContent=sets?`${rows.length} ${rows.length===1?'exercise':'exercises'} · ${sets} ${sets===1?'set':'sets'}`:'';
         lineup.innerHTML=rows.length?rows.map((row,i)=>{
           const exercise=library.get(row.exerciseId), name=exercise?.name ?? 'Exercise unavailable';
           const label=`Exercise ${i+1}, ${name}`;
           return `<section class="workout-occurrence" aria-labelledby="${escape(heading(row.key))}"><div class="workout-occurrence-head">
             <h3 id="${escape(heading(row.key))}" tabindex="-1">${i+1}. ${exercise?`<span class="exercise-bib">#${String(exercise.bib).padStart(2,'0')}</span> `:''}<bdi>${escape(name)}</bdi></h3>
-            <button type="button" class="link" id="${escape(options(row.key))}" aria-label="${escape(label)} options">Options</button></div>
+            <button type="button" class="link workout-options" id="${escape(options(row.key))}" aria-haspopup="dialog" aria-label="${escape(label)} options">…</button></div>
             ${row.slots.length?'<div class="workout-slot-head" aria-hidden="true"><span>Set</span><span>kg</span><span>reps</span></div>':''}
             ${row.slots.map((slot,j)=>`<div class="workout-slot"><span aria-hidden="true">${j+1}</span>${['kg','reps'].map(field=>{
               const fieldId=inputId(slot,field);
               return `<input type="text" id="${escape(fieldId)}" inputmode="${field==='kg'?'decimal':'numeric'}" aria-label="${escape(`${label}, set ${j+1}, ${field}`)}" aria-describedby="${escape(fieldId)}-error">`;
-            }).join('')}<button type="button" class="link" id="${escape(options(slot.key))}" aria-label="${escape(`${label}, set ${j+1} options`)}">…</button>${['kg','reps'].map(field=>`<small id="${escape(inputId(slot,field))}-error" role="alert"></small>`).join('')}</div>`).join('')}
+            }).join('')}<button type="button" class="link workout-options" id="${escape(options(slot.key))}" aria-haspopup="dialog" aria-label="${escape(`${label}, set ${j+1} options`)}">…</button>${['kg','reps'].map(field=>`<small id="${escape(inputId(slot,field))}-error" role="alert"></small>`).join('')}</div>`).join('')}
             <button type="button" class="link" id="workout-add-${escape(row.key)}" aria-label="${escape(`Add set to ${label}`)}">＋ Add set</button></section>`;
         }).join(''):'<p>No exercises planned.</p>';
         for (const [i,row] of rows.entries()) {
@@ -437,13 +442,13 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
           renderRows();focus($(options(item.key)));announce(`${label} moved to position ${index+offset+1}.`);
         };
         const opener=$(options(item.key));
-        confirm(`${label} options`,isSlot && items.length===1?'Remove the exercise to remove its last set.':'Move or remove this item.',[
+        confirm(opener.getAttribute('aria-label'),isSlot && items.length===1?'Remove the exercise to remove its last set.':'Move or remove this item.',[
           ['Move up',()=>move(-1),index===0],['Move down',()=>move(1),index===items.length-1],
           ['Remove',()=>confirm(`Remove ${label.toLowerCase()}?`,isSlot?'This removes its planned target.':'This removes the occurrence and all its planned targets, not the shared exercise.','Remove',()=>{
             items.splice(index,1);renderRows();
             const next=items[index] ?? items[index-1];focus(next?$(options(next.key)):add);
           },opener),isSlot && items.length===1]
-        ]);
+        ],undefined,opener);
       }
       state.insert=exercise=>{
         library.set(exercise.id,exercise);
@@ -468,7 +473,25 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
         $('workout-gym-hint').textContent=profiles.length?'':'No gyms saved. Add a gym from Home, or choose No gym.';
         describeGym();
       }
-      function describeGym() {$('workout-gym-choice').textContent=gym.value?gym.selectedOptions[0].textContent:'';}
+      const measure=area.querySelector('.workouts-select-probe > span'), choice=$('workout-gym-choice');
+      function updateGymHelper() {
+        if (!gym.isConnected) return;
+        // Native selects reserve trailing space for the arrow; the invisible
+        // text probe resizes with both font metrics and the selected label.
+        const full=measure.textContent;
+        const style=getComputedStyle(gym);
+        const arrowAllowance=20;
+        const available=gym.clientWidth-parseFloat(style.paddingInlineStart)-parseFloat(style.paddingInlineEnd)-arrowAllowance;
+        const helper=measure.getBoundingClientRect().width>available?full:'';
+        if (choice.textContent!==helper) choice.textContent=helper;
+      }
+      function describeGym() {
+        measure.textContent=gym.value && gym.value!=='none'?visibleGymLabel(gym.selectedOptions[0].textContent):'';
+        updateGymHelper();
+      }
+      state.gymObserver=new ResizeObserver(updateGymHelper);
+      state.gymObserver.observe(gym);
+      state.gymObserver.observe(measure);
       name.value=initialName;selectOptions();
       name.oninput=()=>{name.removeAttribute('aria-invalid');$('workout-name-error').textContent='';};
       gym.onchange=()=>{
@@ -497,7 +520,11 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
       $('workout-keep').onclick=()=>dialog.close();
       dialog.onclose=()=>{if (!dialog.open) resume?.();};
       state.confirm=()=>confirm('Discard changes?','Your unsaved changes will be lost.','Discard changes',()=>leave(true));
-      const alert=text=>{notice.className='problem';notice.textContent=text;reveal(notice);};
+      const alert=text=>{
+        notice.className='problem';notice.textContent=text;
+        notice.tabIndex=-1;notice.focus({preventScroll:true});
+        $('workout-save-recovery').scrollIntoView({block:'nearest',behavior:'instant'});
+      };
       function lock(working) {
         state.working=name.readOnly=gym.disabled=working;
         lineup.inert=working;add.disabled=working;
