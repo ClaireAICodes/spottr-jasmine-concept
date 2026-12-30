@@ -32,3 +32,8 @@ details[open]{padding-bottom:16px}details .record{display:grid;gap:14px;margin-t
 @media(min-width:740px) and (max-width:880px){.hero{padding-inline:13px}.grid{gap:22px}section{padding-inline:24px}}
 @media(max-width:365px){.values{padding:10px;gap:9px}.steps button{min-width:44px}.art{min-height:202px}.gold .row{font-size:15px}}
 @media(prefers-reduced-motion:reduce){.art .lab{transform:rotate(-4deg)!important}}
+/* Personal titles grow independently of the demo composition. */
+#home .art-personal {display:grid;grid-template-columns:minmax(0,1fr) 30%;gap:10px;align-items:center;height:auto;min-height:0;padding:18px 0;}
+#home .art-personal img {position:static;width:100%;grid-area:1/2;}
+#home .art-copy {grid-area:1/1;min-width:0;overflow-wrap:anywhere;}
+#home .art-copy h1 {font-size:clamp(30px,10cqw,48px);line-height:1.02;margin:10px 0;}

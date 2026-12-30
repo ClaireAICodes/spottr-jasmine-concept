@@ -1,4 +1,12 @@
 const assert = require('node:assert/strict');
+const {mkdirSync}=require('node:fs');
+const {join}=require('node:path');
+async function capture(page,width,name) {
+  const dir=process.env.SPOTTR_FIDELITY_EVIDENCE;
+  if (!dir) return;
+  mkdirSync(dir,{recursive:true});
+  await page.screenshot({path:join(dir,`${width}-${name}.png`)});
+}
 
 const rows = [
   {key:'first',exerciseId:'press',slots:[{key:'warm',kg:'20',reps:'15'},{key:'work',kg:'35',reps:'8'}]},
@@ -138,7 +146,7 @@ async function exercisePersonalConsent({browser,url,abortNext,denyOrigin}) {
 }
 
 async function exercisePersonalOrder({browser,url,abortNext,denyOrigin}) {
-  for (const [mode,width] of [['retry',320],['accept',1280],['decline',320],['ignore',1280],['conflict',1280]]) {
+  for (const [mode,width] of [['retry',320],['retry',860],['retry',1280],['accept',1280],['decline',320],['ignore',1280],['conflict',1280]]) {
     const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:'reduce'});
     try {
       const page=await context.newPage(), $=controls(page), errors=[];
@@ -196,13 +204,31 @@ async function exercisePersonalOrder({browser,url,abortNext,denyOrigin}) {
         if (accepted) {
           if (mode==='retry') {
             await abortNext(page,'put','sessions');
-            await $('save-template').click();
+            await $('keep-template').focus();
+            await page.keyboard.press('Tab');
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'save-template');
+            await page.keyboard.press('Enter');
             await page.getByText('Template not saved.',{exact:true}).waitFor();
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            const recovery=await page.evaluate(()=>{
+              const dock=document.querySelector('.template-review .dock').getBoundingClientRect();
+              const boxes=['copy-error','keep-template','save-template'].map(id=>{
+                const el=document.getElementById(id), r=el.getBoundingClientRect();
+                return {id,top:r.top,bottom:r.bottom,hit:el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};
+              });
+              return {focus:document.activeElement.id,dock:dock.top,boxes};
+            });
+            console.log('Order recovery before Tab:',JSON.stringify(recovery));
+            assert.ok(recovery.boxes.every(b=>b.hit && b.top>=6 && b.bottom+6<=recovery.dock));
+            assert.equal(recovery.focus,'copy-error');
             assert.equal(await page.evaluate(()=>window.abortedAfterRequest),1);
             assert.equal(await $('copy-receipt').count(),0);
             assert.deepEqual(await read(),source);
             assert.deepEqual((await state()).current,moved);
-            await page.getByRole('button',{name:'Retry template save',exact:true}).click();
+            await capture(page,width,'order-recovery');
+            await page.keyboard.press('Tab');await page.keyboard.press('Tab');
+            assert.equal(await page.evaluate(()=>document.activeElement.id),'save-template');
+            await page.keyboard.press('Enter');
           } else await $('save-template').click();
           await page.getByText('Template order saved',{exact:true}).waitFor();
           expected={...source,revision:2,rows:[source.rows[1],source.rows[0]]};

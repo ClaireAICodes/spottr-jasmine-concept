@@ -8,6 +8,9 @@ main:has(> .workouts-screen) {overflow:auto;scroll-padding:12px;}
   overflow-wrap:anywhere;
 }
 .workouts-screen .wrap {width:100%;max-width:590px;}
+.workouts-screen section {min-height:0;padding:0;}
+.workouts-screen .workouts-demo {padding:14px;}
+#workout-new {width:100%;margin-block:8px;}
 .workouts-mast {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;}
 .workouts-mast img {width:clamp(48px,20vw,100px);}
 .workouts-columns {display:grid;align-items:start;gap:22px;}
@@ -19,39 +22,54 @@ main:has(> .workouts-screen) {overflow:auto;scroll-padding:12px;}
 .workouts-card,.workouts-demo {border:2px solid var(--ink);border-radius:16px;padding:16px;}
 .workouts-demo {background:white;}
 .workouts-demo button,.workouts-card button {margin-top:8px;}
-#workout-duplicate {margin-inline-start:8px;background:white;}
+.workouts-detail-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;}
+.workouts-detail-actions button {flex:1;margin:0;border:2px solid var(--ink);border-radius:12px;background:white;}
 #workout-copy-cancel {margin-top:10px;}
 .workouts-row {width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:12px;}
 .workouts-row span {min-width:0;}
 .workouts-row small {display:block;}
 #workouts-list ul,.workouts-plan ul {list-style:none;padding:0;}
-#workouts-list li+li {margin-top:8px;}
+#workouts-list ul {margin:6px 0 0;}
+#workouts-list li {border-block-start:1px solid var(--ink);}
+#workouts-list li:last-child {border-block-end:1px solid var(--ink);}
+.workouts-row {border:0;background:none;padding:8px 4px;}
 .workouts-plan {padding-inline-start:28px;}
 .workouts-plan > li {border-bottom:2px solid var(--ink);padding-block:8px;}
 .workouts-plan ul {display:flex;flex-wrap:wrap;gap:6px 12px;margin-block:8px;}
 .workouts-plan ul li {white-space:nowrap;}
 .workouts-spine {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;}
-.workouts-spine i {height:6px;width:12px;background:var(--ink);}
-.workouts-editor form {display:grid;gap:10px;}
+.workouts-spine > span {display:flex;gap:2px;align-items:center;padding:3px;border:1px solid var(--ink);border-radius:3px;background:var(--sun);}
+.workouts-spine i {height:8px;width:5px;background:var(--ink);}
+.workouts-editor form,.workouts-metadata,.workouts-save-actions {display:grid;gap:10px;min-width:0;}
+.workouts-editor label {display:block;background:none;min-width:0;font-weight:700;}
+.workouts-editor input {min-height:46px;}
+.workouts-save-actions .btn {width:100%;}
+.workouts-editor .workouts-metadata {align-content:start;}
+.workouts-lineup > h2 {margin-bottom:8px;}
 .workouts-editor form p {margin:0;}
 .workouts-editor form p:empty,.workouts-editor form div[role=alert]:empty {display:none;}
 .workouts-editor input,.workouts-editor select {display:block;width:100%;min-width:0;margin-top:5px;padding:10px;font:inherit;border:2px solid var(--ink);border-radius:10px;background:white;}
 .workouts-editor select {min-height:46px;text-overflow:ellipsis;}
 .workouts-editor dialog {width:min(calc(100% - 24px),390px);padding:20px;border:2px solid var(--ink);border-radius:16px;}
-.workout-occurrence {border-block-start:2px solid var(--ink);padding-block:8px;}
+.workouts-screen .workout-occurrence {border-block-start:2px solid var(--ink);padding-block:8px;}
 .workout-occurrence-head {display:flex;align-items:center;justify-content:space-between;gap:8px;}
 .workout-occurrence-head h3 {min-width:0;margin:0;}
-.workout-slot {display:grid;grid-template-columns:28px repeat(2,minmax(0,1fr)) 46px;gap:8px;align-items:start;margin-block:8px;}
-.workout-slot > span {padding-block-start:28px;}
-.workout-slot > button {margin-top:20px;padding-inline:0;font-size:11px;}
-.workout-slot small {display:block;color:#8b1835;}
+:is(.workout-slot,.workout-slot-head) {display:grid;grid-template-columns:28px repeat(2,minmax(0,1fr)) 46px;gap:8px;align-items:start;margin-block:8px;}
+.workout-slot {align-items:center;scroll-margin-block:8px;}
+.workout-slot-head {font-weight:700;font-size:14px;margin-bottom:0;}
+.workout-slot input {margin:0;padding:8px;font-size:16px;font-variant-numeric:tabular-nums;}
+.workout-slot > button {padding:0;font-size:22px;}
+.workout-slot small {grid-column:1/-1;color:#8b1835;}
+.workout-slot small:empty {display:none;}
 .workouts-editor [aria-invalid=true] {border-color:#8b1835;}
 .workouts-editor dialog::backdrop {background:#15102499;}
 .workouts-editor dialog button {width:100%;margin:4px 0;}
 @media(max-width:365px) {.workouts-screen {padding-inline:12px;}}
 @media(min-width:860px) {
   .workouts-screen {padding-inline:36px;}
-  .workouts-screen .wrap {max-width:988px;}
+  .workouts-screen .wrap {max-width:1060px;}
   .workouts-columns {grid-template-columns:4fr 5fr;gap:44px;}
-  .workouts-editor {max-width:590px;margin-inline:auto;}
+  .workouts-editor:has(#workout-copy-body) {max-width:590px;margin-inline:auto;}
+  .workouts-editor .workouts-plan-form {grid-template-columns:minmax(0,4fr) minmax(0,5fr);column-gap:44px;align-items:start;}
+  .workouts-save-actions {grid-column:1/-1;}
 }

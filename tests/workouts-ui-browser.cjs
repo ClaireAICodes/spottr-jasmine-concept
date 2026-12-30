@@ -1,6 +1,6 @@
 // Production routing, scoped offline shell and real DB v4.
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
+const {readFileSync,mkdirSync} = require('node:fs');
 const {createServer} = require('node:http');
 const {join,extname} = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -19,11 +19,14 @@ const server=createServer((req,res)=>{
   let browser;
   try {
     browser=await chromium.launch({channel:'chrome'});
-    for (const width of [320,1280]) {
+    const evidence=process.env.SPOTTR_FIDELITY_EVIDENCE;
+    if (evidence) mkdirSync(evidence,{recursive:true});
+    for (const width of [320,860,1280]) {
       online=true;
       const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:'reduce'});
       const page=await context.newPage();
       page.setDefaultTimeout(6000);
+      const capture=async name=>{if (evidence) await page.screenshot({path:join(evidence,`${width}-${name}.png`)});};
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       const $=id=>page.locator(`#${id}`);
@@ -41,6 +44,10 @@ const server=createServer((req,res)=>{
       assert.deepEqual(await page.locator('.primary-rail button').allTextContents(),['Home','Exercises','Workouts','History','Settings']);
       await context.setOffline(true);online=false;
       assert.equal(await page.evaluate(()=>fetch('uncached').then(()=>false,()=>true)),true);
+      for (const asset of ['workouts.css','workouts-view.mjs','app.mjs','gym-view.mjs','copy.css','states.css']) {
+        const bytes=await page.evaluate(async name=>Array.from(new Uint8Array(await (await fetch(name)).arrayBuffer())),asset);
+        assert.deepEqual(Buffer.from(bytes),readFileSync(join(__dirname,'..',asset)));
+      }
       await page.evaluate(()=>{
         const original=IDBObjectStore.prototype.getAll;
         IDBObjectStore.prototype.getAll=function(range,...rest){
@@ -56,7 +63,8 @@ const server=createServer((req,res)=>{
       await text('Couldn’t read personal workouts.');
       assert.equal(await $('workouts-count').count(),0);
       await $('workouts-retry').click();await text('No personal workouts yet.');await fit();
-      await $('workout-new').click();await heading('New workout');
+      await $('workout-demo').waitFor(); await capture('empty-roster');
+      await $('workout-new').click();await heading('New workout'); await capture('new');
       await $('workout-name').fill('  My upper body  ');
       await $('workout-save').click();await focused('workout-gym');
       await $('workout-gym').selectOption({label:'No gym'});
@@ -107,7 +115,8 @@ const server=createServer((req,res)=>{
         {key:'pass-two',exerciseId:'press',slots:[{key:'drop',kg:'17.25',reps:'12'}]}];
       const write={id:'personal-plan',operationId:'seed',expectedRevision:null,name:'Training plan',gymId:'east',rows};
       const {template:original}=await store('savePersonalTemplate',write);
-      await page.reload();await $('workout-row-personal-plan').click();await heading('Training plan');
+      await page.reload();await $('workout-row-personal-plan').waitFor();await capture('ready-roster');
+      await $('workout-row-personal-plan').click();await heading('Training plan');await capture('detail');
       await text('37.5 kg × 8 reps');await fit();
       await $('workout-duplicate').click();await heading('Duplicate workout');
       await text('From Training plan · Yard · East Pier');await text('2 exercises · 3 sets');
@@ -115,7 +124,7 @@ const server=createServer((req,res)=>{
       await $('workout-copy-save').click();await focused('workout-copy-gym');
       await $('workout-copy-cancel').click();await heading('Training plan');await focused('workout-duplicate');
       assert.equal((await store('readPersonalTemplates')).length,2);
-      await $('workout-edit').click();await heading('Edit workout');
+      await $('workout-edit').click();await heading('Edit workout'); await $('workout-name').waitFor(); await capture('edit');
       assert.equal(await $('workout-gym-choice').innerText(),'Yard · East Pier');
       await $('workout-name').fill('Unsaved local title');
       assert.equal((await store('savePersonalTemplate',{...write,operationId:'elsewhere',expectedRevision:1,name:'Updated elsewhere'})).status,'saved');
@@ -186,9 +195,20 @@ const server=createServer((req,res)=>{
       assert.equal(library.length,3);
       assert.notEqual(library.find(row=>row.name==='Separate press').id,'press');
       assert.equal(await reps(0).inputValue(),'1.2');
-      await $('workout-save').click();await focused(await kg(0).getAttribute('id'));
-      assert.equal(await kg(0).getAttribute('aria-invalid'),'true');
-      await kg(0).fill('37,5');await $('workout-save').click();await focused(await reps(0).getAttribute('id'));
+      await $('workout-save').press('Enter');await focused(await kg(0).getAttribute('id'));
+      const inputLayout=await kg(0).evaluate(el=>{
+        const style=getComputedStyle(el), r=el.getBoundingClientRect();
+        const error=document.getElementById(el.getAttribute('aria-describedby')).getBoundingClientRect();
+        const canvas=document.createElement('canvas').getContext('2d');
+        canvas.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        return {width:r.width,height:r.height,top:r.top,errorBottom:error.bottom,errorWidth:error.width,
+          room:el.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight), needed:canvas.measureText('999.99').width};
+      });
+      console.log('Invalid input layout:',width,JSON.stringify(inputLayout));
+      assert.ok(inputLayout.height>=44 && inputLayout.width>=44 && inputLayout.room>=inputLayout.needed);
+      assert.ok(inputLayout.errorWidth>inputLayout.width && inputLayout.top>=0 && inputLayout.errorBottom<=await page.locator('main').evaluate(el=>el.getBoundingClientRect().bottom));
+      assert.equal(await kg(0).getAttribute('aria-invalid'),'true');await capture('invalid-kg');
+      await kg(0).fill('37,5');await $('workout-save').click();await focused(await reps(0).getAttribute('id'));await capture('invalid-reps');
       await reps(0).fill('8');
       await page.getByRole('button',{name:/Add set to Exercise 1/}).click();
       const secondSlot=await kg(1).getAttribute('id');await focused(secondSlot);

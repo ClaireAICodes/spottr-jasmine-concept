@@ -141,12 +141,14 @@ function home(){
   $('#status').textContent='';
   const p = c && plan();
   const first = future?.rows[0];
+  const personal = c?.source?.origin==='personal';
+  const workoutGym = personal ? c.plan.gym : undefined;
   frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${button('settings','Settings','link')}${badge(c?.source?.origin==='personal'?'On this device':'Fictional demo')}</div>
-  <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>${c?.source?.origin==='personal'?escape(c.plan.name):'Upper <br>body'}</h1><b class="place">${escape(c?.plan?.gym ?? 'Foundry')}</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':first?`${escape(first.exercise)}<br>Set 1 of ${first.slots.length}`:'Workout unavailable'}</div></div>${c || first?button('open',(c?'Resume':'Start')+' workout →'):repairNeeded(previewError)?'':button('retry-preview','Retry workout preview','link')}</div>
-  <div class="days">${homeGymTag}<h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):first?target(first.slots[0]):'No target available'} · On this device</p></div>
+  <div class="grid"><div class="hero"><div class="art${personal?' art-personal':''}"><img src="spot.svg" alt="">${personal?'<div class="art-copy">':''}<strong class="lab">${c?'In progress':'Demo template'}</strong><h1>${c?.source?.origin==='personal'?escape(c.plan.name):'Upper <br>body'}</h1><b class="place">${escape(c?.plan?.gym ?? 'Foundry')}</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':first?`${escape(first.exercise)}<br>Set 1 of ${first.slots.length}`:'Workout unavailable'}</div>${personal?'</div>':''}</div>${c || first?button('open',(c?'Resume':'Start')+' workout →'):repairNeeded(previewError)?'':button('retry-preview','Retry workout preview','link')}</div>
+  <div class="days">${homeGymTag(workoutGym)}<h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):first?target(first.slots[0]):'No target available'} · On this device</p></div>
   <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home',undefined,'','home');
   if (previewError) alertUser(repairNeeded(previewError)?repairMessage:'Could not load the next workout. Try again.');
-  gyms.fillHomeTag();
+  gyms.fillHomeTag(workoutGym);
 }
 function homeReadFailure(){
   $('#status').textContent='';
@@ -663,7 +665,20 @@ function chooseTemplate(accept,button) {
       error.innerHTML=accept?scopeNote(offer.kind):'Choice not saved. Try again or continue the workout.';
       controls[0].textContent=accept?'Retry template save':original;
       if (!accept) button.textContent=offer.kind==='order'?'Keep today only':'Keep template';
-      if (accept && offer.kind==='rest') revealRecovery(error);
+      if (offer.kind==='order') {
+        error.tabIndex=-1;
+        error.focus({preventScroll:true});
+        requestAnimationFrame(()=>{
+          if (!onScreen() || document.activeElement!==error) return;
+          const dock=$('.template-review .dock');
+          const limit=Math.min(innerHeight,dock?.getBoundingClientRect().top ?? innerHeight)-8;
+          const top=error.getBoundingClientRect().top;
+          const bottom=controls[0].parentElement.getBoundingClientRect().bottom;
+          // Dock top includes the safe-area inset. Leave room for the focus outline.
+          const delta=Math.max(bottom-limit,0) || Math.min(top-8,0);
+          if (delta) window.scrollBy({top:delta,behavior:'instant'});
+        });
+      } else if (accept && offer.kind==='rest') revealRecovery(error);
       else button.focus();
     } finally {
       if (button.textContent===status) button.textContent=button===controls[0]?original:offer.kind==='order'?'Keep today only':'Keep template';

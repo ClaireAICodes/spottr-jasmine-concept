@@ -2,7 +2,8 @@ import {escape} from './queue.mjs';
 import {validateGymDraft} from './save.mjs';
 
 const tag = (label, detail) => `<i class="gym-eye" aria-hidden="true"></i><span><strong class="lab">My gyms</strong><b>${escape(label)}</b><small>${detail}</small></span>`;
-export const homeGymTag = `<button id="my-gyms" class="gym-slip">${tag('Reading active gym…','Workout: Foundry · Fictional demo')}</button>`;
+const workoutContext = gym => gym===undefined?'Workout: Foundry · Fictional demo':`Workout: ${escape(gym)}`;
+export const homeGymTag = gym => `<button id="my-gyms" class="gym-slip">${tag('Reading active gym…',workoutContext(gym))}</button>`;
 
 function labels(profiles, row) {
   const names = profiles.filter(p => p.name === row.name);
@@ -122,16 +123,16 @@ export function gymViews({getStore, frame, reveal, navigate}) {
     control?.focus({preventScroll:true});
     control?.scrollIntoView({block:'nearest',behavior:'instant'});
   }
-  async function fillHomeTag() {
+  async function fillHomeTag(gym) {
     const control = $('my-gyms');
     try {
       const {profiles,selection} = await getStore().readGyms();
       if (!control.isConnected) return;
       const row = profiles.find(p => p.id === selection.id);
       control.classList.toggle('gym-active',!!row);
-      control.innerHTML = tag(row ? labels(profiles,row).active : 'No active gym','Workout: Foundry · Fictional demo');
+      control.innerHTML = tag(row ? labels(profiles,row).active : 'No active gym',workoutContext(gym));
     } catch {
-      if (control.isConnected) control.innerHTML = tag('Active gym unavailable','Workout: Foundry · Fictional demo');
+      if (control.isConnected) control.innerHTML = tag('Active gym unavailable',workoutContext(gym));
     }
   }
   function open() {
