@@ -19,6 +19,8 @@ main:has(> .workouts-screen) {overflow:auto;scroll-padding:12px;}
 .workouts-card,.workouts-demo {border:2px solid var(--ink);border-radius:16px;padding:16px;}
 .workouts-demo {background:white;}
 .workouts-demo button,.workouts-card button {margin-top:8px;}
+#workout-duplicate {margin-inline-start:8px;background:white;}
+#workout-copy-cancel {margin-top:10px;}
 .workouts-row {width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:12px;}
 .workouts-row span {min-width:0;}
 .workouts-row small {display:block;}

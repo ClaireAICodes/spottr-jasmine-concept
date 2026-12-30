@@ -352,6 +352,7 @@ async function navigate(){
   if (state?.spottr==='exercises') return library.list(state);
   if (state?.spottr==='workouts') return workouts.list(state);
   if (state?.spottr==='workout-detail') return workouts.detail(state);
+  if (state?.spottr==='workout-copy') return workouts.copy(state);
   if (['workout-new','workout-edit'].includes(state?.spottr)) return workouts.edit(state);
   if (state?.spottr==='exercise') return library.detail(state);
   if (['exercise-new','exercise-edit','exercise-copy'].includes(state?.spottr)) return library.editor.render(state);

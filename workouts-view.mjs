@@ -1,7 +1,10 @@
 import {escape} from './queue.mjs';
 import {validate} from './workout.mjs';
+import {usableTemplate} from './template.mjs';
 
-export const workoutRoutes = ['workouts','workout-detail','workout-new','workout-edit'];
+export const workoutRoutes = ['workouts','workout-detail','workout-new','workout-edit','workout-copy'];
+const copyable = (row,profiles,exerciseIds) => row?.state==='ready' && usableTemplate(row) &&
+  (row.gymId===null || profiles.some(p=>p.id===row.gymId)) && row.rows.every(r=>exerciseIds.has(r.exerciseId));
 const rowId = id => `workout-row-${id}`;
 const gymLabel = (profiles, gym) => {
   const same = profiles.filter(p=>p.id!==gym.id && p.name===gym.name && p.address===gym.address);
@@ -27,10 +30,10 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
     frame(body,false,primary?'':'workouts-screen',undefined,'workouts-screen',primary);
     return document.querySelector('.workouts-screen');
   }
-  function push(spottr,id,button) {
+  function push(spottr,id,button,fields={}) {
     const parent={...history.state,returnTo:{id:button.id,y:scroller().scrollTop}};
     history.replaceState(parent,'');
-    history.pushState({spottr,id,parent,...(spottr==='workout-detail'?{}:{editorKey:crypto.randomUUID()})},'');
+    history.pushState({spottr,id,parent,...(spottr==='workout-detail'?{}:{editorKey:crypto.randomUUID()}),...fields},'');
     navigate();
   }
   function readIssue(area,message,retry,label='Try again') {
@@ -86,7 +89,9 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
   function detail(route) {
     const panel=show('<button class="link" id="workout-detail-back">← Back to Workouts</button><div id="workout-detail-body"><h1>Workout</h1></div>');
     detailReturn={panel,created:route.created,id:route.id};
-    $('workout-detail-back').onclick=()=>history.back();
+    const back=$('workout-detail-back');
+    if (route.parent?.spottr==='workout-detail') back.textContent='← Back to original';
+    back.onclick=()=>history.back();
     const area=$('workout-detail-body');
     const message=flash?.id===route.id?flash.text:undefined;
     flash=undefined;
@@ -97,6 +102,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         if (!panel.isConnected) return;
         if (!row) {
           area.innerHTML='<h1 tabindex="-1">Workout unavailable</h1><div></div>';
+          focus(area.querySelector('h1'));
           return readIssue(area.lastElementChild,'This personal workout is no longer available.',()=>load(true),'Retry');
         }
         const [{profiles},exercises]=await Promise.all([data.readGyms(),row.rows.length?data.readExercises():[]]);
@@ -108,7 +114,14 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
           <h1 tabindex="-1" dir="auto">${escape(row.name)}</h1><p>${escape(gym?gymLabel(profiles,gym):association(profiles,row.gymId))}</p>
           <button class="link" id="workout-edit">Edit workout</button></div><section><h2>Plan</h2>${row.rows.length?`<ol class="workouts-plan">${row.rows.map(line=>`<li><b dir="auto">${escape(names.get(line.exerciseId) ?? 'Exercise unavailable')}</b>${planned<=20?`<div class="workouts-spine" aria-hidden="true">${line.slots.map(()=>'<i></i>').join('')}</div>`:''}<ul>${line.slots.map(slot=>`<li>${slot.targetKg} kg × ${slot.targetReps} reps</li>`).join('')}</ul></li>`).join('')}</ol>`:'<p>No exercises planned.</p>'}</section></div>`;
         document.title=`${row.name} · Spottr`;
-        $('workout-edit').onclick=event=>push('workout-edit',row.id,event.currentTarget);
+        const editButton=$('workout-edit');
+        editButton.onclick=event=>push('workout-edit',row.id,event.currentTarget);
+        if (copyable(row,profiles,names)) {
+          const duplicate=document.createElement('button');
+          duplicate.className='link';duplicate.id='workout-duplicate';duplicate.textContent='Duplicate';
+          duplicate.onclick=()=>push('workout-copy',row.id,duplicate,{sourceRevision:row.revision});
+          editButton.after(duplicate);
+        }
         focus($(route.returnTo?.id) ?? area.querySelector('h1'),route.returnTo?.y);
         if (message && !retry) announce(message);
       } catch {
@@ -116,6 +129,113 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         area.innerHTML='<h1 tabindex="-1">Workout</h1><div></div>';
         readIssue(area.lastElementChild,'Couldn’t read this workout.',()=>load(true),'Retry');
       }
+    }
+    load();
+  }
+
+  function copy(route) {
+    const panel=show(`<div class="workouts-editor"><h1 tabindex="-1">Duplicate workout</h1><div id="workout-copy-body"></div>
+      <button type="button" class="link" id="workout-copy-cancel">Cancel</button></div>`);
+    const state=editor={route,panel}, area=$('workout-copy-body'), cancel=$('workout-copy-cancel'), data=getStore();
+    cancel.onclick=()=>{
+      if (state.working || state.restore || state.leaving) return;
+      state.leaving=true;history.back();
+    };
+    async function load() {
+      area.innerHTML='<p role="status">Loading copy options…</p>';
+      try {
+        const [source,{profiles},exercises]=await Promise.all([data.readPersonalTemplate(route.id),data.readGyms(),data.readExercises()]);
+        if (!panel.isConnected) return;
+        const issue=!source?'Original workout unavailable.':source.revision!==route.sourceRevision?'Original workout changed. Reopen Duplicate from the saved workout.':
+          !copyable(source,profiles,new Set(exercises.map(e=>e.id)))?'Original workout isn’t ready to copy. Repair it in Edit workout.':null;
+        if (issue) {
+          area.innerHTML='<p class="problem" role="alert"></p>';
+          area.firstElementChild.textContent=issue;focus(cancel);return;
+        }
+        form(source,profiles);
+      } catch {if (panel.isConnected) readIssue(area,'Couldn’t load copy options.',load);}
+    }
+    function form(source,profiles) {
+      const sourceGym=profiles.find(p=>p.id===source.gymId);
+      area.innerHTML=`<p>From <bdi>${escape(source.name)}</bdi> · ${escape(sourceGym?gymLabel(profiles,sourceGym):'No gym')}</p>
+        <p>${source.rows.length} exercises · ${source.rows.reduce((n,r)=>n+r.slots.length,0)} sets</p>
+        <p>Same exercises and targets. The copy has its own exercise order and sets.</p>
+        <form novalidate><label>Copy title <input id="workout-copy-name" required aria-describedby="workout-copy-name-error"></label><p id="workout-copy-name-error" role="alert"></p>
+        <label id="workout-copy-gym-label">Destination gym <select id="workout-copy-gym" required aria-describedby="workout-copy-choice workout-copy-error"></select></label>
+        <p id="workout-copy-choice"></p><div id="workout-copy-error" role="alert" tabindex="-1"></div>
+        <button class="btn" id="workout-copy-save">Save copy</button><button class="link" id="workout-copy-refresh" type="button" hidden>Refresh saved gyms</button></form>`;
+      const name=$('workout-copy-name'), gym=$('workout-copy-gym'), save=$('workout-copy-save'), refresh=$('workout-copy-refresh');
+      const choice=$('workout-copy-choice'), notice=$('workout-copy-error'), nameError=$('workout-copy-name-error');
+      const id=crypto.randomUUID();
+      let intent, blocked=false;
+      name.value=`${source.name} copy`;
+      const updateChoice=()=>{
+        const selected=profiles.find(p=>p.id===gym.value);
+        choice.textContent=selected?gymLabel(profiles,selected):'';
+      };
+      function options() {
+        gym.replaceChildren(new Option('Choose a saved gym','',true,true),...profiles.map(p=>new Option(gymLabel(profiles,p),p.id)));
+        $('workout-copy-gym-label').hidden=!profiles.length;
+        save.hidden=blocked || !profiles.length;
+        choice.textContent=profiles.length?'':'No gyms saved. Add one from Home, then duplicate again.';
+      }
+      function alert(text) {notice.className=text?'problem':'';notice.textContent=text;}
+      function lock(working) {
+        state.working=name.readOnly=gym.disabled=cancel.disabled=refresh.disabled=working;
+        save.setAttribute('aria-disabled',String(working));save.textContent=working?'Saving…':'Save copy';
+      }
+      function settle(next) {
+        if (state.restore) state.afterRestore=()=>{state.afterRestore=undefined;next?.();};
+        else next?.();
+      }
+      async function refreshGyms() {
+        try {
+          ({profiles}=await data.readGyms());
+          refresh.hidden=true;options();
+          if (source.gymId!==null && !profiles.some(p=>p.id===source.gymId)) {
+            blocked=save.hidden=true;alert('Original gym unavailable. Cancel and repair the original workout.');
+            return ()=>focus(notice);
+          }
+          alert('Destination gym unavailable. Choose again.');
+          return ()=>focus(profiles.length?gym:notice);
+        } catch {
+          refresh.hidden=false;alert('Couldn’t refresh saved gyms. Your copy title is still here.');
+          return ()=>focus(notice);
+        }
+      }
+      refresh.onclick=async()=>{
+        if (state.working || state.restore) return;
+        lock(true);const next=await refreshGyms();lock(false);settle(next);
+      };
+      options();focus(panel.querySelector('h1'));
+      name.oninput=()=>{name.removeAttribute('aria-invalid');nameError.textContent='';};
+      gym.onchange=()=>{gym.removeAttribute('aria-invalid');updateChoice();alert('');};
+      area.querySelector('form').onsubmit=async event=>{
+        event.preventDefault();
+        if (state.working || state.restore || state.leaving || save.hidden) return;
+        const title=name.value.trim(), gymId=gym.value;
+        if (!title) {name.setAttribute('aria-invalid','true');nameError.textContent='Enter a copy title.';return focus(name);}
+        if (!profiles.some(p=>p.id===gymId)) {gym.setAttribute('aria-invalid','true');alert('Choose a saved destination gym.');return focus(gym);}
+        if (!intent || intent.name!==title || intent.gymId!==gymId) intent={id,operationId:crypto.randomUUID(),sourceId:source.id,sourceRevision:source.revision,name:title,gymId};
+        alert('');lock(true);
+        let next=()=>focus(notice);
+        try {
+          const result=await data.duplicatePersonalTemplate(intent);
+          if (result.status==='saved' || result.status==='unchanged') next=()=>{
+            state.leaving=true;flash={id:result.template.id,text:'Copy saved.'};
+            history.replaceState({spottr:'workout-detail',id:result.template.id,parent:route.parent},'');
+            navigate();
+          };
+          else if (result.status==='gym-unavailable') {
+            gym.value='';updateChoice();save.hidden=true;next=await refreshGyms();
+          } else {
+            blocked=save.hidden=true;
+            alert(({missing:'Workout unavailable. No copy was confirmed.',stale:'Original workout changed. Reopen Duplicate from the saved workout.',
+              'invalid-source':'Original workout isn’t ready to copy.','exercise-unavailable':'An exercise in the original workout is unavailable.'})[result.status] ?? 'Copy couldn’t be saved safely.');
+          }
+        } catch {alert('Copy not confirmed saved. Your choices are still here. Try again.');}
+        lock(false);settle(next);
+      };
     }
     load();
   }
@@ -406,7 +526,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
     history.back();return true;
   }
   const ownsPicker=key=>editor?.picker?.key===key;
-  return {list,detail,edit,interceptBack,pick,ownsPicker,rememberPicker(key,query) {
+  return {list,detail,edit,copy,interceptBack,pick,ownsPicker,rememberPicker(key,query) {
     if (ownsPicker(key)) editor.query=query;
   }};
 }

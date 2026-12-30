@@ -107,6 +107,11 @@ const server=createServer((req,res)=>{
       const {template:original}=await store('savePersonalTemplate',write);
       await page.reload();await $('workout-row-personal-plan').click();await heading('Training plan');
       await text('37.5 kg × 8 reps');await fit();
+      await $('workout-duplicate').click();await heading('Duplicate workout');
+      assert.equal(await $('workout-copy-gym').inputValue(),'');
+      await $('workout-copy-save').click();await focused('workout-copy-gym');
+      await $('workout-copy-cancel').click();await heading('Training plan');await focused('workout-duplicate');
+      assert.equal((await store('readPersonalTemplates')).length,2);
       await $('workout-edit').click();await heading('Edit workout');
       assert.equal(await $('workout-gym-choice').innerText(),'Yard · East Pier');
       await $('workout-name').fill('Unsaved local title');
