@@ -10,9 +10,55 @@ const sameKeys = (a,b) => a.length===b.length && uniqueKeys(a) && uniqueKeys(b) 
 const equalOrder = (a,b) => a.length===b.length && a.every((key,i)=>key===b[i]);
 
 export function usableTemplate(template) {
-  return !!template && typeof template.id==='string' && Number.isSafeInteger(template.revision) && template.revision>=0 &&
+  return !!template && template.state!=='draft' && typeof template.id==='string' && Number.isSafeInteger(template.revision) && template.revision>=0 &&
     Array.isArray(template.rows) && template.rows.length>0 && uniqueKeys(template.rows.map(row=>row?.key)) &&
     template.rows.every(row=>Array.isArray(row.slots) && row.slots.length>0 && uniqueKeys(row.slots.map(slot=>slot?.key)) && row.slots.every(validTarget));
+}
+
+export function templateIdentity(value) {
+  if (typeof value !== 'string' || !value || value.trim() !== value) throw new TypeError('Invalid template identity');
+  return value;
+}
+
+export function personalFields({name,gymId}) {
+  if (typeof name !== 'string' || !name.trim()) throw new TypeError('Workout name is required');
+  if (gymId !== null) templateIdentity(gymId);
+  return {name:name.trim(),gymId};
+}
+
+export function plannedRows(rows) {
+  if (!Array.isArray(rows)) throw new TypeError('Expected ordered workout rows');
+  const keys = new Set();
+  function claim(key) {
+    templateIdentity(key);
+    if (keys.has(key)) throw new TypeError('Duplicate workout row or slot key');
+    keys.add(key);
+    return key;
+  }
+  return Array.from(rows, ({key,exerciseId,slots}) => {
+    if (!Array.isArray(slots) || !slots.length) throw new TypeError('An occurrence requires a planned set');
+    return {key:claim(key),exerciseId:templateIdentity(exerciseId),slots:Array.from(slots, ({key,kg,reps}) => {
+      if (typeof kg !== 'string' || typeof reps !== 'string') throw new TypeError('Expected raw target text');
+      const target = validate({kg,reps});
+      if (target.invalid) throw new TypeError(`Invalid target ${target.invalid}`);
+      return {key:claim(key),targetKg:target.weightUnits/100,targetReps:target.reps};
+    })};
+  });
+}
+
+export function retainsTemplateIdentity(before, after) {
+  const owners = new Map();
+  for (const row of before) {
+    owners.set(row.key,[null,row.exerciseId]);
+    for (const slot of row.slots) owners.set(slot.key,[row.key,null]);
+  }
+  return after.every(row => {
+    const owner = owners.get(row.key);
+    return (!owner || (owner[0] === null && owner[1] === row.exerciseId)) && row.slots.every(slot => {
+      const parent = owners.get(slot.key);
+      return !parent || parent[0] === row.key;
+    });
+  });
 }
 
 function mapping(session, source) {

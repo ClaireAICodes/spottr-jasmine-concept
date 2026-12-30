@@ -1,11 +1,15 @@
 import {comparison, defaultTemplate, demo, newSession, plannedSet, records, savedSetId, transition, validate} from './workout.mjs';
-import {adjustTarget, decideTemplate, usableTemplate} from './template.mjs';
+import {adjustTarget, decideTemplate, personalFields, plannedRows, retainsTemplateIdentity, templateIdentity, usableTemplate} from './template.mjs';
 import {normalizeExerciseDraft, searchExercises} from './exercise.mjs';
 
 const stores = ['meta','sessions','sets'];
 const templateKey = `template:${demo.templateId}`;
 const initialized = `${templateKey}:initialized`;
 const preferenceKey = 'prCelebrations';
+const personalPrefix = 'workout:personal:';
+const personalKey = id => personalPrefix+templateIdentity(id);
+const workoutIntentKey = id => `workout:intent:${templateIdentity(id)}`;
+const authoringStores = ['meta','gyms','exercises'];
 const request = req => new Promise((resolve,reject) => {
   req.onsuccess = () => resolve(req.result);
   req.onerror = () => reject(req.error);
@@ -293,7 +297,62 @@ export async function openWorkoutStore() {
     if (current !== undefined || await request(meta.count(templateKey)) || await request(meta.get(initialized))) return current;
     return defaultTemplate();
   }
+  async function readPersonal(meta,id) {
+    const current = await request(meta.get(personalKey(id)));
+    return current?.id === id && current.origin === 'personal' ? current : undefined;
+  }
+
+  async function checkWorkoutLinks(rows,gym,gyms,exercises) {
+    if (gym !== null && !(await request(gyms.get(gym)))) return {status:'gym-unavailable',gymId:gym};
+    const checked = new Set();
+    for (const {key,exerciseId} of rows) {
+      if (checked.has(exerciseId)) continue;
+      if (!(await request(exercises.get(exerciseId)))) return {status:'exercise-unavailable',exerciseId,rowKey:key};
+      checked.add(exerciseId);
+    }
+  }
+
+  async function writePersonal(id,operationId,intent,prepare) {
+    if (id === demo.templateId) throw new TypeError('Demo is not a personal workout');
+    const key = personalKey(id);
+    const receiptKey = workoutIntentKey(operationId);
+    const fingerprint = JSON.stringify([id,intent]);
+    return run('readwrite', async (meta,gyms,exercises) => {
+      const receipt = await request(meta.get(receiptKey));
+      const current = await readPersonal(meta,id);
+      if (receipt !== undefined) {
+        if (receipt !== fingerprint) return {status:'operation-conflict'};
+        return current ? {status:'unchanged',template:current} : {status:'missing'};
+      }
+      const result = await prepare(current,meta,gyms,exercises);
+      if (result.status !== 'saved') return result;
+      await request(meta.put(result.template,key));
+      await request(meta.add(fingerprint,receiptKey));
+      return result;
+    },authoringStores);
+  }
+
   return {
+    readPersonalTemplate: id => run('readonly',meta=>readPersonal(meta,id),['meta']),
+    readPersonalTemplates: () => run('readonly',meta=>request(meta.getAll(IDBKeyRange.bound(personalPrefix,'workout:personal;',false,true))),['meta']),
+    savePersonalTemplate: async input => {
+      const {id,operationId,expectedRevision} = input;
+      if (expectedRevision !== null && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1)) {
+        throw new TypeError('Expected a workout revision or explicit create');
+      }
+      const fields = personalFields(input);
+      const rows = plannedRows(input.rows);
+      return writePersonal(id,operationId,{kind:'save',expectedRevision,fields,rows},async (current,_meta,gyms,exercises) => {
+        if (!current && expectedRevision !== null) return {status:'missing'};
+        if (current && current.revision !== expectedRevision) return {status:'stale',template:current};
+        if (current && !retainsTemplateIdentity(current.rows,rows)) return {status:'identity-conflict'};
+        const blocked = await checkWorkoutLinks(rows,fields.gymId,gyms,exercises);
+        if (blocked) return blocked;
+        const revision = (current?.revision ?? 0)+1;
+        if (!Number.isSafeInteger(revision)) throw new RangeError('Workout revision exhausted');
+        return {status:'saved',template:{id,revision,origin:'personal',state:rows.length?'ready':'draft',...fields,rows}};
+      });
+    },
     readExercises: (query = '') => run('readonly', async exercises =>
       searchExercises(await request(exercises.getAll()),query),exerciseRows),
     readExercise: id => run('readonly', exercises => request(exercises.get(exerciseId(id))),exerciseRows),
