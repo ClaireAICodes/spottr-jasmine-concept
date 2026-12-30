@@ -95,7 +95,7 @@ export function adjustTarget(session, slotId, draft) {
 
 export function templateOffer(session, kind) {
   const {source} = session;
-  if (session.sourceBlocked || !mapping(session,source)) return;
+  if (source?.origin==='personal' || session.sourceBlocked || !mapping(session,source)) return;
   if (kind==='order') {
     if (!orderPhases.includes(session.phase) || session.orderDecision) return;
     const before = source.rows.map(row=>row.key);

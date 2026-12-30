@@ -78,7 +78,8 @@ function frame(body,floor=true,id='',subview,viewClass='',primary){
   presented = undefined;
   const parent=history.state?.fromPrimary;
   const backLabel=primary && primaryTabs.includes(parent) && parent!=='home'?`← Back to ${parent[0].toUpperCase()+parent.slice(1)}`:'↙ Home';
-  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home',backLabel,'link')}${floor?'<strong class="lab">Upper body</strong>':''}${badge(primary==='workouts'?'On this device':'Demo')}</div>`;
+  const personal=floor && c?.source?.origin==='personal';
+  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home',backLabel,'link')}${floor?`<strong class="lab">${escape(c?.plan?.name ?? 'Upper body')}</strong>`:''}${badge(primary==='workouts'||personal?'On this device':'Demo')}</div>`;
   $('main').innerHTML=`<section id="${id}" class="${sheet==='queue'?'sheet':sheet==='review'?'floor template-review':floor?'floor':''} ${viewClass}"><div class="wrap">${id?'':head}${body}</div></section>`;
   document.body.classList.toggle('with-primary-rail',!!primary);
   primaryRail(primary,openPrimary);
@@ -89,7 +90,24 @@ const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
 const gyms = gymViews({getStore:()=>store, frame, reveal:revealRecovery, navigate});
 const library = exerciseViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,mediaViewer,rememberPicker:(key,query)=>workouts.rememberPicker(key,query),pick:(route,row)=>workouts.pick(route,row)});
-const workouts = workoutViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,openDemo:()=>advance('open')});
+const workouts = workoutViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,openDemo:()=>advance('open'),openPersonal});
+
+async function openPersonal(row,resumeOnly) {
+  if (busy) return;
+  lock(true);
+  try {
+    const result=resumeOnly ? {status:'active',session:(await store.read()).current} :
+      await store.startPersonal(row.id,row.revision);
+    if (pendingNavigation) return;
+    if (!result.session) return result.status==='active' ? 'ended' : result.status;
+    c=result.session;
+    const failed=result.status==='active' && await preferenceUnavailable();
+    if (pendingNavigation) return;
+    history.pushState({spottr:'floor',session:c.id},'');
+    floor();
+    if (failed) alertUser(missingPreference);
+  } finally {lock(false);}
+}
 const repairNeeded = error => error instanceof WorkoutExerciseUnavailable || error instanceof WorkoutTemplateUnavailable;
 const repairMessage = 'This workout needs repair before it can start. Its template or a linked exercise is unavailable.';
 async function refreshHome() {
@@ -124,7 +142,7 @@ function home(){
   const p = c && plan();
   const first = future?.rows[0];
   frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${button('settings','Settings','link')}${badge('Fictional demo')}</div>
-  <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>Upper <br>body</h1><b class="place">Foundry</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':first?`${escape(first.exercise)}<br>Set 1 of ${first.slots.length}`:'Workout unavailable'}</div></div>${c || first?button('open',(c?'Resume':'Start')+' workout →'):repairNeeded(previewError)?'':button('retry-preview','Retry workout preview','link')}</div>
+  <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>${c?.source?.origin==='personal'?escape(c.plan.name):'Upper <br>body'}</h1><b class="place">${escape(c?.plan?.gym ?? 'Foundry')}</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':first?`${escape(first.exercise)}<br>Set 1 of ${first.slots.length}`:'Workout unavailable'}</div></div>${c || first?button('open',(c?'Resume':'Start')+' workout →'):repairNeeded(previewError)?'':button('retry-preview','Retry workout preview','link')}</div>
   <div class="days">${homeGymTag}<h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):first?target(first.slots[0]):'No target available'} · On this device</p></div>
   <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home',undefined,'','home');
   if (previewError) alertUser(repairNeeded(previewError)?repairMessage:'Could not load the next workout. Try again.');
@@ -486,7 +504,7 @@ function lock(value) {
 }
 
 function showConflict(draft,winner) {
-  frame(`<div class="flex"><strong class="lab">${escape(c.plan.name)}</strong>${badge('Demo')}</div>
+  frame(`<div class="flex"><strong class="lab">${escape(c.plan.name)}</strong>${badge(c.source?.origin==='personal'?'On this device':'Demo')}</div>
   <h1 aria-describedby="conflict-context notice">Your numbers were not saved</h1>
   <p id="conflict-context">${escape(plan().exercise)} · ${progress(plan())}</p>
   <div class="values" role="group" aria-label="Unsaved draft">

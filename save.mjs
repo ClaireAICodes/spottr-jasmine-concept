@@ -481,11 +481,46 @@ export async function openWorkoutStore() {
       await request(meta.put(session.id,'active'));
       return session;
     },[...stores,...exerciseRows]),
+    startPersonal: (id,revision) => run('readwrite', async (meta,sessions,sets,gyms,exercises,assets) => {
+      const active = await request(meta.get('active'));
+      if (active) {
+        const session = await attach(await request(sessions.get(active)),sets);
+        if (!session) throw new Error('Missing active workout');
+        return {status:'active',session};
+      }
+      const source = await readPersonal(meta,id);
+      if (!source) return {status:'missing'};
+      if (source.revision!==revision) return {status:'stale'};
+      if (source.state!=='ready' || !usableTemplate(source)) return {status:'invalid-source'};
+      const gym = source.gymId===null ? null : await request(gyms.get(source.gymId));
+      if (gym===undefined) return {status:'gym-unavailable'};
+      const resolved = new Map();
+      const rows = [];
+      for (const row of source.rows) {
+        if (!resolved.has(row.exerciseId)) {
+          const exercise = await request(exercises.get(row.exerciseId));
+          if (!exercise || exercise.id!==row.exerciseId) return {status:'exercise-unavailable'};
+          for (const ref of exercise.media ?? []) {
+            if (await request(assets.getKey(mediaKey(ref.key)))===undefined) return {status:'media-unavailable'};
+          }
+          resolved.set(row.exerciseId,exercise);
+        }
+        const {name,setup,category,media} = resolved.get(row.exerciseId);
+        rows.push({...row,exercise:name,setup,category,media});
+      }
+      const session = newSession(crypto.randomUUID(),Date.now(),undefined,source,rows);
+      session.plan = {name:source.name,gym:gym?.name ?? 'No gym',gymId:source.gymId,
+        ...(gym?.address && {gymAddress:gym.address})};
+      await request(sessions.add(session));
+      await request(meta.put(session.id,'active'));
+      return {status:'started',session};
+    },[...stores,'gyms',...exerciseRows,mediaStore]),
     decide: (expected, offer, accept) => run('readwrite', async (meta,sessions,sets) => {
       if (await request(meta.get('active')) !== expected.id) return {stale:true};
       const current = await request(sessions.get(expected.id));
       if (!current || current.revision!==expected.revision || current.phase!==expected.phase ||
           current.source?.id!==expected.source?.id || current.source?.revision!==expected.source?.revision) return {stale:true};
+      if (current.source?.origin==='personal') return {stale:true};
       const durable = await attach(current,sets);
       const result = decideTemplate(durable,await request(meta.get(templateKey)),offer,accept);
       if (result.stale) return result;

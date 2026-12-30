@@ -25,7 +25,7 @@ function gymChooserLabels(profiles) {
 const association = (profiles,id) => id===null ? 'No gym' : profiles.find(p=>p.id===id)?.name ?? 'Gym unavailable';
 const params = rows => rows.map(({key,exerciseId,slots})=>({key,exerciseId,slots:slots.map(slot=>({key:slot.key,kg:String(slot.targetKg),reps:String(slot.targetReps)}))}));
 
-export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
+export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPersonal}) {
   let editor, flash, detailReturn;
   const $ = id => document.getElementById(id);
   const scroller = () => document.querySelector('main');
@@ -115,7 +115,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
           focus(area.querySelector('h1'));
           return readIssue(area.lastElementChild,'This personal workout is no longer available.',()=>load(true),'Retry');
         }
-        const [{profiles},exercises]=await Promise.all([data.readGyms(),row.rows.length?data.readExercises():[]]);
+        const [{profiles},exercises,{current}]=await Promise.all([data.readGyms(),row.rows.length?data.readExercises():[],data.read()]);
         if (!panel.isConnected) return;
         const names=new Map(exercises.map(e=>[e.id,e.name]));
         const planned=row.rows.reduce((sum,line)=>sum+line.slots.length,0);
@@ -126,6 +126,31 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         document.title=`${row.name} · Spottr`;
         const editButton=$('workout-edit');
         editButton.onclick=event=>push('workout-edit',row.id,event.currentTarget);
+        if (current || copyable(row,profiles,names)) {
+          const action=document.createElement('button'), issue=document.createElement('div');
+          action.className='btn';action.id='workout-start';
+          action.textContent=current?'Resume workout':'Start workout';
+          editButton.before(action,issue);
+          if (current) {
+            const context=document.createElement('p');
+            context.textContent=`In progress: ${current.plan.name} · ${current.plan.gym}`;
+            action.before(context);
+          }
+          action.onclick=async()=>{
+            issue.replaceChildren();
+            try {
+              const status=await openPersonal(row,!!current);
+              if (!status || !panel.isConnected) return;
+              action.remove();
+              const message={stale:'Workout changed. Review again.',ended:'The active workout has ended.',missing:'This personal workout is no longer available.',
+                'gym-unavailable':'Gym unavailable. Review the workout before starting.', 'exercise-unavailable':'Exercise unavailable. Review the workout before starting.',
+                'media-unavailable':'Workout media is unavailable.', 'invalid-source':'This workout is not ready to start.'}[status];
+              readIssue(issue,message ?? 'Could not start this workout.',()=>load(true),'Reload workout');
+            } catch {
+              if (panel.isConnected) readIssue(issue,'Could not open this workout.',()=>action.click(),'Retry');
+            }
+          };
+        }
         if (copyable(row,profiles,names)) {
           const duplicate=document.createElement('button');
           duplicate.className='link';duplicate.id='workout-duplicate';duplicate.textContent='Duplicate';
