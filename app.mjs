@@ -141,7 +141,7 @@ function home(){
   $('#status').textContent='';
   const p = c && plan();
   const first = future?.rows[0];
-  frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${button('settings','Settings','link')}${badge('Fictional demo')}</div>
+  frame(`<div class="flex home-nav"><b class="brand">spottr<span>.</span></b>${button('settings','Settings','link')}${badge(c?.source?.origin==='personal'?'On this device':'Fictional demo')}</div>
   <div class="grid"><div class="hero"><div class="art"><img src="spot.svg" alt=""><strong class="lab">${c?'In progress':'Demo template'}</strong><h1>${c?.source?.origin==='personal'?escape(c.plan.name):'Upper <br>body'}</h1><b class="place">${escape(c?.plan?.gym ?? 'Foundry')}</b><div class="count">${c?p?`${escape(p.exercise)}<br>${progress(p)}`:'Ready to finish':first?`${escape(first.exercise)}<br>Set 1 of ${first.slots.length}`:'Workout unavailable'}</div></div>${c || first?button('open',(c?'Resume':'Start')+' workout →'):repairNeeded(previewError)?'':button('retry-preview','Retry workout preview','link')}</div>
   <div class="days">${homeGymTag}<h2>${c?phases[c.phase]:'Today’s target'}</h2><p>${c?'Started '+date(c.start):first?target(first.slots[0]):'No target available'} · On this device</p></div>
   <div class="recent"><div class="flex"><h2>Last workout</h2>${button('history','History →','link')}</div>${log.length?archived(log[0]):'<p>No finished workouts yet.</p>'}${issue}</div></div>`,false,'home',undefined,'','home');
@@ -256,7 +256,7 @@ function renderSheet(kind){
     editSlot = p.id;
     const sourceRow = !c.sourceBlocked && c.source?.rows.find(row=>row.key===c.lineup.find(row=>row.id===p.occurrenceId).sourceKey);
     const original = sourceRow?.slots?.find(slot=>slot.key===p.sourceKey);
-    frame(`<h1>Adjust target</h1><p>${escape(label(p))} · This workout only</p><div class="values">${input('kg','Target kg','decimal')}${input('reps','Target reps','numeric')}</div>${original?`<p>Template: ${target(original)}. You can update it separately.</p>`:''}${issue}${button('apply','Apply to this set')}`,true,'','adjust');
+    frame(`<h1>Adjust target</h1><p>${escape(label(p))} · This workout only</p><div class="values">${input('kg','Target kg','decimal')}${input('reps','Target reps','numeric')}</div>${original?`<p>${c.source.origin==='personal'?'Original plan':'Template'}: ${target(original)}.${c.source.origin==='personal'?'':' You can update it separately.'}</p>`:''}${issue}${button('apply','Apply to this set')}`,true,'','adjust');
     $('#kg').value=p.targetKg;$('#reps').value=p.targetReps;
     return;
   }

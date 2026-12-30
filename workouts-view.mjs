@@ -54,7 +54,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
   function list(route) {
     const panel=show(`<div class="workouts-mast"><h1>Workouts</h1><img src="spot.svg" alt=""></div>
       <div class="workouts-columns"><section><div class="flex"><h2>Personal workouts</h2><button class="btn" id="workout-new">New</button></div><div id="workouts-list"></div></section>
-      <section class="workouts-demo"><strong class="lab">Fictional demo</strong><h2>Upper body</h2><p>Foundry</p><div id="notice" role="alert"></div><div id="workouts-demo-action"></div></section></div>`,'workouts');
+      <section class="workouts-demo"><div id="workouts-active"></div><strong class="lab">Fictional demo</strong><h2>Upper body</h2><p>Foundry</p><div id="notice" role="alert"></div><div id="workouts-demo-action"></div></section></div>`,'workouts');
     const add=$('workout-new'), area=$('workouts-list');
     add.onclick=()=>push('workout-new',undefined,add);
     async function load(retry=false) {
@@ -85,9 +85,19 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo,openPerson
         const data=getStore(), {current}=await data.read();
         const preview=current || await data.readTemplatePreview();
         if (!panel.isConnected) return;
-        demo.innerHTML=preview?`<button id="workout-demo" class="btn">${current?'Resume workout':'Start demo'}</button>`:'<p>Demo workout unavailable.</p>';
-        if (preview) $('workout-demo').onclick=openDemo;
-        if (retry) focus(demo.firstElementChild);
+        const active=$('workouts-active');
+        if (current) {
+          active.innerHTML=`<p>In progress: ${escape(current.plan.name)} · ${escape(current.plan.gym)}</p><button id="workout-demo" class="btn">Resume workout</button><div></div>`;
+          demo.innerHTML='<p>Finish the active workout before starting the demo.</p>';
+          $('workout-demo').onclick=async()=>{
+            try {if (await openPersonal(undefined,true)==='ended' && panel.isConnected) {active.replaceChildren();loadDemo(true);}}
+            catch {if (panel.isConnected) readIssue(active.lastElementChild,'Could not resume the active workout.',()=>loadDemo(true));}
+          };
+        } else {
+          demo.innerHTML=preview?'<button id="workout-demo" class="btn">Start demo</button>':'<p>Demo workout unavailable.</p>';
+          if (preview) $('workout-demo').onclick=openDemo;
+        }
+        if (retry) focus($('workout-demo') ?? demo.firstElementChild);
       } catch {
         if (!panel.isConnected) return;
         demo.innerHTML='<p>Couldn’t load the demo workout.</p><button class="link">Retry demo</button>';

@@ -91,6 +91,7 @@ const server=createServer((req,res)=>{
       await page.keyboard.press('Tab');await focused('workout-save');await page.keyboard.press('Enter');
       await heading('My upper body');await text('No exercises planned.');await fit();
       assert.equal(await $('workout-duplicate').count(),0);
+      assert.equal(await $('workout-start').count(),0);
       const [draft]=await store('readPersonalTemplates');
       assert.equal(draft.revision,1);assert.equal(draft.gymId,null);assert.deepEqual(draft.rows,[]);
       const receipts=await page.evaluate(()=>window.workoutReceiptKeys);
@@ -372,9 +373,82 @@ const server=createServer((req,res)=>{
       await $('workout-detail-back').click();await focused('workout-row-gym-free');
       assert.deepEqual(await store('read'),frozen);
       assert.deepEqual(await store('readPersonalTemplate',copied.id),copied);
+      const existing=(await store('read')).current;
+      await $('workout-row-gym-free').click();await heading('Gym-free source');
+      assert.equal(await $('workout-start').textContent(),'Resume workout');
+      await $('workout-start').click();await $('start').waitFor();
+      assert.deepEqual((await store('read')).current,existing);
+      let remaining=existing;
+      while (remaining.phase==='ready') remaining=(await store('change',remaining,'skip-exercise')).session;
+      await store('change',remaining,'finish');
+      await $('home').click();await $('rail-workouts').click();
+      await store('createExercise','will-disappear',{name:'Temporary press',category:'Push'});
+      await store('savePersonalTemplate',{id:'missing-link',operationId:'missing-link-seed',expectedRevision:null,name:'Missing link check',gymId:null,
+        rows:[{...rows[0],exerciseId:'will-disappear'}]});
+      await page.reload();await $('workout-row-missing-link').click();await $('workout-start').waitFor();
+      await remove('exercises','will-disappear');
+      await $('workout-start').click();await text('Exercise unavailable. Review the workout before starting.');
+      assert.equal((await store('read')).current,undefined);
+      await page.getByRole('button',{name:'Reload workout'}).click();await heading('Missing link check');
+      assert.equal(await $('workout-start').count(),0);
+      await $('workout-detail-back').click();await heading('Workouts');
+      await store('createGym','session-gym',{name:'Frozen gym',address:'Pier 3'});
+      await page.evaluate(async()=>{
+        const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+        await window.fixtureStore.createExercise('frozen-exercise',{name:'Frozen press',setup:'Seat three',category:'Push'},
+          [{key:'frozen-photo',kind:'photo',width:16,height:16,blob}]);
+      });
+      const personal={id:'session-plan',operationId:'session-seed',expectedRevision:null,name:'Personal session',gymId:'session-gym',
+        rows:rows.map(r=>({...r,exerciseId:'frozen-exercise'}))};
+      await store('savePersonalTemplate',personal);
+      await page.reload();await $('workout-row-session-plan').click();await heading('Personal session');
+      await $('workout-start').waitFor();
+      await store('savePersonalTemplate',{...personal,operationId:'session-race',expectedRevision:1,name:'Frozen plan'});
+      await $('workout-start').click();await text('Workout changed. Review again.');
+      assert.equal((await store('read')).current,undefined);
+      await page.getByRole('button',{name:'Reload workout'}).click();await heading('Frozen plan');
+      await $('workout-start').click();await heading('Frozen press');await $('start').waitFor();await fit();
+      const started=await store('read'), snap=started.current;
+      assert.equal(snap.source.id,'session-plan');assert.equal(snap.source.revision,2);
+      assert.deepEqual(snap.plan,{name:'Frozen plan',gym:'Frozen gym',gymId:'session-gym',gymAddress:'Pier 3'});
+      assert.deepEqual(snap.lineup.map(r=>[r.sourceKey,r.exerciseId,r.exercise,r.setup,r.media[0].key,r.slots.map(s=>[s.sourceKey,s.targetKg,s.targetReps])]),[
+        ['pass-one','frozen-exercise','Frozen press','Seat three','frozen-photo',[['warm',20,15],['work',37.5,8]]],
+        ['pass-two','frozen-exercise','Frozen press','Seat three','frozen-photo',[['drop',17.25,12]]]]);
+      assert.equal(new Set(snap.lineup.map(r=>r.id)).size,2);
+      const changedSource=await store('savePersonalTemplate',{...personal,operationId:'after-start',expectedRevision:2,name:'New title',gymId:null,rows:[]});
+      await store('editExercise','frozen-exercise',1,{name:'New press',category:'Pull'},[]);
+      await store('editGym','session-gym',1,{name:'New gym',address:'Pier 4'});
+      assert.deepEqual((await store('read')).current,snap);
+      assert.equal(await page.evaluate(async()=> (await window.fixtureStore.readMediaAsset('frozen-photo')).blob.size>0),true);
+      const resumed=await context.newPage();
+      try {
+        assert.equal((await resumed.goto(page.url())).fromServiceWorker(),true);
+        await resumed.getByRole('heading',{name:'Frozen plan',exact:true}).waitFor();
+        await resumed.getByText('Frozen gym',{exact:true}).waitFor();
+        await resumed.locator('#open').click();
+        await resumed.getByRole('heading',{name:'Frozen press',exact:true}).waitFor();
+        await resumed.getByText('Seat three',{exact:true}).waitFor();
+        const winner=await resumed.evaluate(async()=>{
+          const store=await (await import('./save.mjs')).openWorkoutStore();
+          return store.startPersonal('missing-link',1);
+        });
+        assert.equal(winner.status,'active');assert.deepEqual(winner.session,snap);
+        await resumed.locator('#adjust').click();
+        await resumed.locator('#kg').fill('25');await resumed.locator('#reps').fill('10');
+        await resumed.locator('#apply').click();
+        await resumed.locator('#start').waitFor();
+        assert.equal(await resumed.locator('#target-copy').textContent(),'');
+      } finally {await resumed.close();}
+      const adjusted=(await store('read')).current;
+      assert.equal(adjusted.overrides[snap.setId].targetKg,25);
+      assert.deepEqual(await store('decide',adjusted,{kind:'ready'},true),{stale:true});
+      assert.deepEqual(await store('readPersonalTemplate',personal.id),changedSource.template);
+      assert.deepEqual((await store('read')).template,started.template);
+      assert.deepEqual((await store('read')).history,started.history);
       assert.deepEqual(errors,[]);
       await context.close();
-      console.log(`Chrome ${browser.version()} ${width}px: offline metadata/lineup, demo Start/Home Resume, copy chooser/cancel/no gyms, exact source/destination IDs, missing gym/source and stale revision, real abort/same-intent retry, cold reload/focus, unchanged exercise library and active/History snapshots`);
+      console.log(`Chrome ${browser.version()} ${width}px: offline metadata, lineup, copy, demo, personal Start, stale revision, exact frozen identities/targets/media, cold Resume, source-write fence`);
     }
   } finally {await browser?.close();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
