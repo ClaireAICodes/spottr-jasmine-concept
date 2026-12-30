@@ -186,7 +186,7 @@ function floor(celebrate=false,reconciled=false){
     case 'ready': {
       const items = c.lineup?.find(row=>row.id===p.occurrenceId)?.media ?? [];
       const frames = items.length ? '<div class="ready-frames" role="region" aria-labelledby="exercise-setup-title"></div>' : '';
-      frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${readySetup(p,!!frames)}${frames}<div class="load"><div class="flex target-heading"><strong class="lab">Target</strong>${c.lineup?button('adjust','Adjust','adjust'):''}</div><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}<div id="target-copy"></div>${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`);
+      frame(`<strong class="lab">Ready · ${set}</strong><h1>${name}</h1>${note}${readySetup(p,!!frames)}${frames}<div class="load"><div class="flex target-heading"><strong class="lab">Target</strong>${c.lineup?button('adjust','Adjust','adjust'):''}</div><div>${escape(p.targetKg)}<em> kg</em> × ${escape(p.targetReps)}<em> reps</em></div></div>${issue}<div id="target-copy"></div>${button('start','Start set →')}${c.lineup?`<div class="tools">${button('pass','Skip set','link')}${button('skip','Skip exercise','link')}${queueButton()}</div>`:''}`,true,'',undefined,'ready');
       if (frames) disposeReadyFrames=mountSetupFrames($('.ready-frames'),items,{viewer:mediaViewer,readAsset:key=>store.readMediaAsset(key)});
       placeReadySlip();fillTargetSlip();return;
     }

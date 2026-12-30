@@ -52,6 +52,44 @@ async function inspect(page, action, key) {
   return box;
 }
 
+async function inspectReady(page, title, key) {
+  const exercise = title ? 'Seated press' : 'Chest press';
+  await page.getByRole('heading',{name:exercise,exact:true}).waitFor();
+  const label = page.getByText(title ?? 'Upper body',{exact:true});
+  assert.equal(await label.textContent(),title ?? 'Upper body');
+  const layout = await label.evaluate(el => {
+    const main = document.querySelector('main'), row = el.parentElement;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const lines = [...range.getClientRects()].map(r=>r.toJSON());
+    const badge = row.querySelector('[data-online-label]').getBoundingClientRect();
+    const bounds = row.getBoundingClientRect(), viewport = main.getBoundingClientRect();
+    return {lines,width:innerWidth,main:main.scrollWidth,document:document.documentElement.scrollWidth,
+      full:lines.length>0&&lines.every(r=>r.width>0&&r.left>=Math.max(0,bounds.left,viewport.left)&&
+        r.right<=Math.min(innerWidth,bounds.right,viewport.right)&&r.top>=Math.max(0,viewport.top)&&
+        r.bottom<=Math.min(innerHeight,viewport.bottom)),
+      separate:lines.every(r=>r.right<=badge.left||r.left>=badge.right||r.bottom<=badge.top||r.top>=badge.bottom)};
+  });
+  if (proof) await page.screenshot({path:join(proof,`${key}-ready.png`)});
+  console.log(JSON.stringify({key:`${key}-ready`,...layout}));
+  assert.ok(layout.document<=layout.width&&layout.main<=layout.width,`${key}: Ready horizontal overflow`);
+  assert.ok(layout.full&&layout.separate,`${key}: Ready title clipped or overlapping badge`);
+  await page.getByText(title?'On this device · Offline':'Demo · Offline',{exact:true}).waitFor();
+  if (title) {
+    await page.getByText('Seat three',{exact:true}).waitFor();
+    assert.match(await page.locator('main > section .wrap > .lab').innerText(),/Ready · Set 1 of 2/i);
+  }
+  assert.match(await page.locator('.load').innerText(),title?/20 kg × 15 reps/:/80 kg × 8 reps/);
+  const start = page.getByRole('button',{name:/^Start set/});
+  await start.click({trial:true});
+  await page.getByRole('button',{name:/^Set queue/}).click();
+  await page.getByRole('heading',{name:'Set queue',exact:true}).waitFor();
+  await page.getByRole('button',{name:/^Back to set/}).click();
+  await page.getByRole('heading',{name:exercise,exact:true}).waitFor();
+  await start.click();
+  await page.getByRole('button',{name:'End set',exact:true}).waitFor();
+}
+
 (async()=>{
   if (proof) mkdirSync(proof,{recursive:true});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -77,7 +115,7 @@ async function inspect(page, action, key) {
               await store.createGym('session-gym',{name:'New gym',address:'Pier 3'});
               await store.createGym('active-gym',{name:'Other gym',address:'Pier 9'});
               await store.setActiveGym((await store.readGyms()).selection,'active-gym');
-              await store.createExercise('press',{name:'Seated press',category:'Push'});
+              await store.createExercise('press',{name:'Seated press',category:'Push',setup:'Seat three'});
               const result = await store.savePersonalTemplate({id:'plan',operationId:'seed',expectedRevision:null,name,gymId:'session-gym',rows:[{key:'press-row',exerciseId:'press',slots:[{key:'warm',kg:'20',reps:'15'},{key:'work',kg:'37.5',reps:'8'}]}]});
               if (result.template?.name !== name) throw new Error('Personal fixture not saved');
             },title);
@@ -94,6 +132,8 @@ async function inspect(page, action, key) {
             await setup.evaluate(async()=>{
               const store=await (await import('./save.mjs')).openWorkoutStore();
               await store.savePersonalTemplate({id:'plan',operationId:'rename',expectedRevision:1,name:'Edited after Start',gymId:null,rows:[]});
+              const edited = await store.editExercise('press',1,{name:'Replacement press',category:'Pull',setup:'Replacement setup'},[]);
+              if (edited.exercise?.name !== 'Replacement press') throw new Error('Exercise edit fixture not saved');
             });
           }
           await setup.close();
@@ -110,8 +150,7 @@ async function inspect(page, action, key) {
           }
           const {x,y}=await inspect(page,title?/Resume workout/:/Start workout/,`${width}-${key}`);
           await page.mouse.click(x,y); // Real hit at the previously measured coordinate.
-          if (title) await page.getByRole('heading',{name:'Seated press',exact:true}).waitFor();
-          else await page.locator('#start').waitFor();
+          await inspectReady(page,title,`${width}-${key}`);
           assert.deepEqual(errors,[]);
         } catch (error) { failures.push(error);console.error(`${width}-${key}`,error); }
         finally { await context.close(); }

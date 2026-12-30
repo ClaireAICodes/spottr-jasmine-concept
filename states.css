@@ -10,6 +10,7 @@ button:focus-visible{outline:4px solid #a42376;outline-offset:2px}
 button:disabled{cursor:wait}.hero .btn{width:100%}.btn:disabled{background:var(--ink);box-shadow:none}
 .floor{padding-bottom:calc(24px + env(safe-area-inset-bottom))}.floor .wrap{min-height:min(94svh,820px)}
 .floor .wrap>.btn{margin-top:auto}.floor h1:focus, h1:focus{outline:none}
+.ready .wrap>.flex:first-child>.lab{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
 .setup{font-weight:bold}.grid{align-items:center}.recent{gap:14px}.recent .row{width:100%;text-align:left}.recent h2{margin-bottom:4px}
 .values{display:grid;grid-template-columns:1.25fr 1fr;gap:12px;padding:14px;background:var(--sun);border:2px solid;border-radius:22px}
 .values label{display:grid;gap:6px;background:none;justify-content:stretch;text-align:center;min-width:0}
