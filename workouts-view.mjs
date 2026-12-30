@@ -181,7 +181,8 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
       }
       function alert(text) {notice.className=text?'problem':'';notice.textContent=text;}
       function lock(working) {
-        state.working=name.readOnly=gym.disabled=cancel.disabled=refresh.disabled=working;
+        state.working=name.readOnly=cancel.disabled=refresh.disabled=working;
+        gym.disabled=working || blocked || !refresh.hidden;
         save.setAttribute('aria-disabled',String(working));save.textContent=working?'Saving…':'Save copy';
       }
       function settle(next) {
@@ -222,9 +223,23 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         try {
           const result=await data.duplicatePersonalTemplate(intent);
           if (result.status==='saved' || result.status==='unchanged') next=()=>{
-            state.leaving=true;flash={id:result.template.id,text:'Copy saved.'};
-            history.replaceState({spottr:'workout-detail',id:result.template.id,parent:route.parent},'');
-            navigate();
+            state.leaving=true;
+            const detail={spottr:'workout-detail',id:result.template.id};
+            // Retire the form before traversal so Forward cannot replay it.
+            history.replaceState({...detail,parent:route.parent},'');
+            const openCopy=()=>{
+              clearTimeout(timer);state.copyArrival=undefined;
+              if (!panel.isConnected) return;
+              flash={id:detail.id,text:'Copy saved.'};navigate();
+            };
+            const timer=setTimeout(openCopy,1000);
+            if (route.parent.parent?.spottr!=='workouts') return openCopy();
+            state.copyArrival=()=>{
+              history.pushState({...detail,parent:history.state,created:true},'');openCopy();
+            };
+            // Re-anchor at the list, dropping the spent copy form and source
+            // detail from the forward stack. The source stays in the list.
+            history.go(-2);
           };
           else if (result.status==='gym-unavailable') {
             gym.value='';updateChoice();save.hidden=true;next=await refreshGyms();
@@ -260,10 +275,13 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
     state.afterRestore?.();
   }
   function interceptBack() {
+    const state=editor;
+    if (state?.panel.isConnected && state.copyArrival && history.state?.spottr==='workouts') {
+      state.copyArrival();return true;
+    }
     if (detailReturn?.panel.isConnected && detailReturn.created && history.state?.spottr==='workouts') {
       history.replaceState({...history.state,returnTo:{...history.state.returnTo,id:rowId(detailReturn.id)}},'');
     }
-    const state=editor;
     if (state?.picker) {
       const {picker}=state;
       if (history.state?.picker===picker.key) {

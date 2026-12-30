@@ -90,6 +90,7 @@ const server=createServer((req,res)=>{
       assert.equal(await $('workout-name').inputValue(),'  My upper body  ');
       await page.keyboard.press('Tab');await focused('workout-save');await page.keyboard.press('Enter');
       await heading('My upper body');await text('No exercises planned.');await fit();
+      assert.equal(await $('workout-duplicate').count(),0);
       const [draft]=await store('readPersonalTemplates');
       assert.equal(draft.revision,1);assert.equal(draft.gymId,null);assert.deepEqual(draft.rows,[]);
       const receipts=await page.evaluate(()=>window.workoutReceiptKeys);
@@ -108,6 +109,7 @@ const server=createServer((req,res)=>{
       await page.reload();await $('workout-row-personal-plan').click();await heading('Training plan');
       await text('37.5 kg × 8 reps');await fit();
       await $('workout-duplicate').click();await heading('Duplicate workout');
+      await text('From Training plan · Yard · East Pier');await text('2 exercises · 3 sets');
       assert.equal(await $('workout-copy-gym').inputValue(),'');
       await $('workout-copy-save').click();await focused('workout-copy-gym');
       await $('workout-copy-cancel').click();await heading('Training plan');await focused('workout-duplicate');
@@ -251,9 +253,115 @@ const server=createServer((req,res)=>{
       await $('workout-demo').click();await heading('Chest press');
       assert.equal(await page.locator('.primary-rail').isVisible(),false);
       await $('home').click();await $('open').waitFor();assert.match(await $('open').innerText(),/Resume workout/);
+      let {current}=await store('read');
+      while (current.phase==='ready') current=(await store('change',current,'skip-exercise')).session;
+      await store('change',current,'finish');await store('start');
+      const frozen=await store('read'), shared=await store('readExercises');
+      assert.equal(frozen.history.length,1);assert.ok(frozen.current);
+      const remove=(table,...keys)=>page.evaluate(([table,keys])=>new Promise((resolve,reject)=>{
+        const request=indexedDB.open(`spottr-s01:${location.pathname}`);
+        request.onerror=()=>reject(request.error);
+        request.onsuccess=()=>{
+          const db=request.result,tx=db.transaction(table,'readwrite');
+          for (const key of keys) tx.objectStore(table).delete(key);
+          tx.oncomplete=()=>{db.close();resolve();};
+          tx.onabort=()=>{db.close();reject(tx.error);};
+        };
+      }),[table,keys]);
+      await $('rail-workouts').click();await $(`workout-row-${draft.id}`).click();
+      const duplicate=async()=>{await $('workout-duplicate').click();await $('workout-copy-name').waitFor();};
+      await duplicate();await text(`From ${promoted.name} · No gym`);await text('2 exercises · 2 sets');await fit();
+      await $('workout-copy-name').fill('Pier plan');
+      await $('workout-copy-gym').selectOption({label:'Yard · West Pier'});
+      assert.equal(await $('workout-copy-gym').inputValue(),'west');
+      assert.equal(await $('workout-copy-choice').innerText(),'Yard · West Pier');
+      await remove('gyms','west');
+      await $('workout-copy-save').click();await focused('workout-copy-gym');
+      assert.equal(await $('workout-copy-gym').inputValue(),'');
+      assert.equal(await $('workout-copy-name').inputValue(),'Pier plan');
+      assert.equal(await $('workout-copy-gym').locator('option[value=west]').count(),0);
+      assert.deepEqual(await store('readPersonalTemplates'),[promoted]);
+      await store('createGym','west',{name:'Yard',address:'West Pier'});
+      await $('workout-copy-cancel').click();await focused('workout-duplicate');await duplicate();
+      await $('workout-copy-name').fill('Pier plan');await $('workout-copy-gym').selectOption('west');
+      await page.evaluate(()=>{
+        const original=IDBObjectStore.prototype.add;window.copyAttempts=[];
+        IDBObjectStore.prototype.add=function(value,key,...args){
+          const request=original.call(this,value,key,...args);
+          if (this.name==='meta' && key?.startsWith('workout:intent:')) {
+            window.copyAttempts.push([key,value]);
+            if (window.copyAttempts.length===1) request.addEventListener('success',()=>this.transaction.abort(),{once:true});
+            else IDBObjectStore.prototype.add=original;
+          }
+          return request;
+        };
+      });
+      await $('workout-copy-save').click();await focused('workout-copy-error');
+      await text('Copy not confirmed saved. Your choices are still here. Try again.');
+      assert.deepEqual(await store('readPersonalTemplates'),[promoted]);
+      assert.equal(await $('workout-copy-gym').inputValue(),'west');
+      await page.keyboard.press('Tab');await focused('workout-copy-save');await page.keyboard.press('Enter');
+      await heading('Pier plan');await page.waitForFunction(()=>document.activeElement.matches('h1') && document.activeElement.textContent==='Pier plan');
+      assert.equal(await $('status').textContent(),'Copy saved.');await text('Yard · West Pier');await fit();
+      const [firstAttempt,retryAttempt,...extra]=await page.evaluate(()=>window.copyAttempts);
+      assert.ok(firstAttempt);assert.deepEqual(retryAttempt,firstAttempt);assert.deepEqual(extra,[]);
+      const all=await store('readPersonalTemplates'), copied=all.find(r=>r.id!==promoted.id);
+      assert.equal(all.length,2);assert.equal(copied.revision,1);assert.equal(copied.gymId,'west');
+      assert.deepEqual(JSON.parse(firstAttempt[1]),[copied.id,{kind:'copy',sourceId:promoted.id,sourceRevision:promoted.revision,fields:{name:'Pier plan',gymId:'west'}}]);
+      const plan=rows=>rows.map(r=>[r.exerciseId,r.slots.map(s=>[s.targetKg,s.targetReps])]);
+      const keys=rows=>rows.flatMap(r=>[r.key,...r.slots.map(s=>s.key)]);
+      assert.deepEqual(plan(copied.rows),plan(promoted.rows));
+      assert.equal(new Set([...keys(copied.rows),...keys(promoted.rows)]).size,8);
+      assert.deepEqual(await store('readPersonalTemplate',draft.id),promoted);
+      assert.deepEqual(await store('readExercises'),shared);
+      assert.deepEqual(await store('read'),frozen);
+      assert.equal((await store('readGyms')).selection.id,'east');
+      assert.equal((await page.reload()).fromServiceWorker(),true);await heading('Pier plan');
+      assert.deepEqual(await store('readPersonalTemplate',copied.id),copied);
+      await $('workout-detail-back').click();await focused(`workout-row-${copied.id}`);
+      await page.evaluate(()=>history.forward());await heading('Pier plan');
+      assert.equal(await $('workout-copy-save').count(),0);
+      await $('workout-detail-back').click();await focused(`workout-row-${copied.id}`);
+      const cold=await context.newPage();
+      cold.setDefaultTimeout(6000);
+      try {
+        const response=await cold.goto(page.url());
+        assert.equal(response.fromServiceWorker(),true);
+        await cold.locator('#rail-workouts').click();
+        await cold.locator(`#workout-row-${copied.id}`).click();
+        await cold.getByRole('heading',{level:1,name:'Pier plan',exact:true}).waitFor();
+        await cold.getByText('Yard · West Pier',{exact:true}).waitFor();
+        await cold.getByText('37.5 kg × 8 reps',{exact:true}).waitFor();
+      } finally {await cold.close();}
+      await $(`workout-row-${promoted.id}`).click();await heading(promoted.name);
+      await duplicate();await $('workout-copy-gym').selectOption('east');
+      // Simulate another owner revising the exact source while the chooser is open.
+      const changed=await store('savePersonalTemplate',{id:promoted.id,operationId:'copy-race',expectedRevision:promoted.revision,name:'Updated original',gymId:null,
+        rows:promoted.rows.map(r=>({...r,slots:r.slots.map(s=>({key:s.key,kg:String(s.targetKg),reps:String(s.targetReps)}))}))});
+      assert.equal(changed.status,'saved');
+      await $('workout-copy-save').click();await focused('workout-copy-error');
+      assert.match(await $('workout-copy-error').innerText(),/Original workout changed/);
+      assert.equal(await $('workout-copy-save').isVisible(),false);
+      assert.equal((await store('readPersonalTemplates')).length,2);
+      await $('workout-copy-cancel').click();await heading('Updated original');await focused('workout-duplicate');
+      await duplicate();await $('workout-copy-gym').selectOption('east');
+      await remove('meta',`workout:personal:${promoted.id}`);
+      await $('workout-copy-save').click();await focused('workout-copy-error');
+      await text('Workout unavailable. No copy was confirmed.');
+      await $('workout-copy-cancel').click();await heading('Workout unavailable');
+      await $('workout-detail-back').click();await $('workouts-count').waitFor();
+      await store('savePersonalTemplate',{id:'gym-free',operationId:'gym-free-seed',expectedRevision:null,name:'Gym-free source',gymId:null,rows});
+      await remove('gyms','east','west');
+      await page.reload();await $('workout-row-gym-free').click();await duplicate();
+      await text('No gyms saved. Add one from Home, then duplicate again.');
+      assert.equal(await $('workout-copy-save').isVisible(),false);await fit();
+      await $('workout-copy-cancel').click();await focused('workout-duplicate');
+      await $('workout-detail-back').click();await focused('workout-row-gym-free');
+      assert.deepEqual(await store('read'),frozen);
+      assert.deepEqual(await store('readPersonalTemplate',copied.id),copied);
       assert.deepEqual(errors,[]);
       await context.close();
-      console.log(`Chrome ${browser.version()} ${width}px: offline metadata and picker, filter/focus, repeated keyed occurrences, set moves/removal, invalid targets, dirty Back, stale revision/dependency, abort/retry, promotion/reload, unchanged execution, demo Start/Home Resume`);
+      console.log(`Chrome ${browser.version()} ${width}px: offline metadata/lineup, demo Start/Home Resume, copy chooser/cancel/no gyms, exact source/destination IDs, missing gym/source and stale revision, real abort/same-intent retry, cold reload/focus, unchanged exercise library and active/History snapshots`);
     }
   } finally {await browser?.close();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
