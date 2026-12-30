@@ -6,12 +6,22 @@ export const workoutRoutes = ['workouts','workout-detail','workout-new','workout
 const copyable = (row,profiles,exerciseIds) => row?.state==='ready' && usableTemplate(row) &&
   (row.gymId===null || profiles.some(p=>p.id===row.gymId)) && row.rows.every(r=>exerciseIds.has(r.exerciseId));
 const rowId = id => `workout-row-${id}`;
+const gymBaseLabel = gym => `${gym.name}${gym.address ? ` · ${gym.address}` : ''}`;
+const visibleGymLabel = label => label.replace(/[\t\n\f\r ]+/g,' ').trim();
 const gymLabel = (profiles, gym) => {
-  const same = profiles.filter(p=>p.id!==gym.id && p.name===gym.name && p.address===gym.address);
+  const base=gymBaseLabel(gym);
+  const same=profiles.filter(p=>p.id!==gym.id && visibleGymLabel(gymBaseLabel(p))===visibleGymLabel(base));
+  if (!same.length) return base;
   let length=6;
   while (same.some(p=>p.id.slice(0,length)===gym.id.slice(0,length))) length++;
-  return `${gym.name}${gym.address ? ` · ${gym.address}` : ''}${same.length ? ` · ID ${gym.id.slice(0,length)}` : ''}`;
+  return `${base} · ID ${gym.id.slice(0,length)}`;
 };
+function gymChooserLabels(profiles) {
+  const labels=profiles.map(p=>gymLabel(profiles,p));
+  // Saved names are free text and can also imitate a generated ID suffix.
+  const unique=new Set(labels.map(visibleGymLabel)).size===labels.length;
+  return new Map(profiles.map((p,i)=>[p.id,unique?labels[i]:`${i+1}. ${labels[i]}`]));
+}
 const association = (profiles,id) => id===null ? 'No gym' : profiles.find(p=>p.id===id)?.name ?? 'Gym unavailable';
 const params = rows => rows.map(({key,exerciseId,slots})=>({key,exerciseId,slots:slots.map(slot=>({key:slot.key,kg:String(slot.targetKg),reps:String(slot.targetReps)}))}));
 
@@ -170,11 +180,10 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
       let intent, blocked=false;
       name.value=`${source.name} copy`;
       const updateChoice=()=>{
-        const selected=profiles.find(p=>p.id===gym.value);
-        choice.textContent=selected?gymLabel(profiles,selected):'';
+        choice.textContent=gym.value?gym.selectedOptions[0].label:'';
       };
       function options() {
-        gym.replaceChildren(new Option('Choose a saved gym','',true,true),...profiles.map(p=>new Option(gymLabel(profiles,p),p.id)));
+        gym.replaceChildren(new Option('Choose a saved gym','',true,true),...Array.from(gymChooserLabels(profiles),([id,label])=>new Option(label,id)));
         $('workout-copy-gym-label').hidden=!profiles.length;
         save.hidden=blocked || !profiles.length;
         choice.textContent=profiles.length?'':'No gyms saved. Add one from Home, then duplicate again.';

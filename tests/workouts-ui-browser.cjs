@@ -282,8 +282,20 @@ const server=createServer((req,res)=>{
       assert.equal(await $('workout-copy-gym').locator('option[value=west]').count(),0);
       assert.deepEqual(await store('readPersonalTemplates'),[promoted]);
       await store('createGym','west',{name:'Yard',address:'West Pier'});
+      await store('createGym','west-marker',{name:'Yard · West Pier',address:''});
       await $('workout-copy-cancel').click();await focused('workout-duplicate');await duplicate();
-      await $('workout-copy-name').fill('Pier plan');await $('workout-copy-gym').selectOption('west');
+      const chooser=$('workout-copy-gym'), confirmation=$('workout-copy-choice');
+      assert.equal(await chooser.inputValue(),'');
+      const westLabel=await chooser.locator('option[value=west]').innerText();
+      const markerLabel=await chooser.locator('option[value=west-marker]').innerText();
+      assert.notEqual(westLabel,markerLabel,'Cross-field gym labels must be distinct');
+      await chooser.selectOption({label:westLabel});
+      assert.equal(await chooser.inputValue(),'west');
+      assert.equal(await confirmation.innerText(),westLabel);
+      await chooser.selectOption({label:markerLabel});
+      assert.equal(await chooser.inputValue(),'west-marker');
+      assert.equal(await confirmation.innerText(),markerLabel);
+      await $('workout-copy-name').fill('Pier plan');
       await page.evaluate(()=>{
         const original=IDBObjectStore.prototype.add;window.copyAttempts=[];
         IDBObjectStore.prototype.add=function(value,key,...args){
@@ -299,15 +311,16 @@ const server=createServer((req,res)=>{
       await $('workout-copy-save').click();await focused('workout-copy-error');
       await text('Copy not confirmed saved. Your choices are still here. Try again.');
       assert.deepEqual(await store('readPersonalTemplates'),[promoted]);
-      assert.equal(await $('workout-copy-gym').inputValue(),'west');
+      assert.equal(await chooser.inputValue(),'west-marker');
+      assert.equal(await confirmation.innerText(),markerLabel);
       await page.keyboard.press('Tab');await focused('workout-copy-save');await page.keyboard.press('Enter');
       await heading('Pier plan');await page.waitForFunction(()=>document.activeElement.matches('h1') && document.activeElement.textContent==='Pier plan');
-      assert.equal(await $('status').textContent(),'Copy saved.');await text('Yard · West Pier');await fit();
+      assert.equal(await $('status').textContent(),'Copy saved.');await text(markerLabel);await fit();
       const [firstAttempt,retryAttempt,...extra]=await page.evaluate(()=>window.copyAttempts);
       assert.ok(firstAttempt);assert.deepEqual(retryAttempt,firstAttempt);assert.deepEqual(extra,[]);
       const all=await store('readPersonalTemplates'), copied=all.find(r=>r.id!==promoted.id);
-      assert.equal(all.length,2);assert.equal(copied.revision,1);assert.equal(copied.gymId,'west');
-      assert.deepEqual(JSON.parse(firstAttempt[1]),[copied.id,{kind:'copy',sourceId:promoted.id,sourceRevision:promoted.revision,fields:{name:'Pier plan',gymId:'west'}}]);
+      assert.equal(all.length,2);assert.equal(copied.revision,1);assert.equal(copied.gymId,'west-marker');
+      assert.deepEqual(JSON.parse(firstAttempt[1]),[copied.id,{kind:'copy',sourceId:promoted.id,sourceRevision:promoted.revision,fields:{name:'Pier plan',gymId:'west-marker'}}]);
       const plan=rows=>rows.map(r=>[r.exerciseId,r.slots.map(s=>[s.targetKg,s.targetReps])]);
       const keys=rows=>rows.flatMap(r=>[r.key,...r.slots.map(s=>s.key)]);
       assert.deepEqual(plan(copied.rows),plan(promoted.rows));
@@ -330,7 +343,7 @@ const server=createServer((req,res)=>{
         await cold.locator('#rail-workouts').click();
         await cold.locator(`#workout-row-${copied.id}`).click();
         await cold.getByRole('heading',{level:1,name:'Pier plan',exact:true}).waitFor();
-        await cold.getByText('Yard · West Pier',{exact:true}).waitFor();
+        await cold.getByText(markerLabel,{exact:true}).waitFor();
         await cold.getByText('37.5 kg × 8 reps',{exact:true}).waitFor();
       } finally {await cold.close();}
       await $(`workout-row-${promoted.id}`).click();await heading(promoted.name);
@@ -351,7 +364,7 @@ const server=createServer((req,res)=>{
       await $('workout-copy-cancel').click();await heading('Workout unavailable');
       await $('workout-detail-back').click();await $('workouts-count').waitFor();
       await store('savePersonalTemplate',{id:'gym-free',operationId:'gym-free-seed',expectedRevision:null,name:'Gym-free source',gymId:null,rows});
-      await remove('gyms','east','west');
+      await remove('gyms','east','west','west-marker');
       await page.reload();await $('workout-row-gym-free').click();await duplicate();
       await text('No gyms saved. Add one from Home, then duplicate again.');
       assert.equal(await $('workout-copy-save').isVisible(),false);await fit();
