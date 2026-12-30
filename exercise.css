@@ -6,7 +6,7 @@ body.with-primary-rail, body:has(> main > .exercise-screen) {
 .with-primary-rail > main > section, main > .exercise-screen {min-height:100%;padding-bottom:calc(36px + env(safe-area-inset-bottom));}
 .primary-rail[hidden] {display:none;}
 .primary-rail:not([hidden]) {
-  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;
   position:static;
   padding:4px max(7px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left));
   background:white;border-top:2px solid var(--ink);
@@ -17,6 +17,10 @@ body.with-primary-rail, body:has(> main > .exercise-screen) {
 }
 .primary-rail button[aria-current=page] {color:var(--blue);background:#e9eefc;}
 .primary-rail button:focus-visible {outline-offset:-4px;}
+@media (max-width:365px) {
+  .primary-rail:not([hidden]) {gap:0;padding-inline:3px;}
+  .primary-rail button {font-size:12px;}
+}
 .exercise-screen {
   padding:calc(12px + env(safe-area-inset-top)) 18px calc(36px + env(safe-area-inset-bottom));
   overflow-wrap:anywhere;

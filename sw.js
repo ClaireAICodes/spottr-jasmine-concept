@@ -1,9 +1,9 @@
 const scope = new URL(self.registration.scope);
 const prefix = `spottr-s01-shell:${scope.pathname}:`;
-const cacheName = `${prefix}19`;
+const cacheName = `${prefix}20`;
 const shell = new URL('index.html', scope).href;
 const assets = [shell, ...['app.mjs','workout.mjs','save.mjs','summary.mjs','closeout.mjs','closeout.css','queue.mjs','template.mjs','template-view.mjs','gym-view.mjs','gym.css','exercise.mjs','exercise-view.mjs','local-media-viewer.mjs','exercise-setup-frames.mjs','exercise-editor.mjs','exercise-media-editor.mjs','photo-preparation.mjs','video-preparation.mjs','vp8-webm.mjs','primary-rail.mjs','exercise.css','copy.css','kit.css','states.css','queue.css','press.svg','spot.svg']
-  .map(path => new URL(path,scope).href)];
+  .concat('workouts-view.mjs','workouts.css').map(path => new URL(path,scope).href)];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(url => new Request(url,{cache:'reload'})))));

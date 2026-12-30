@@ -12,6 +12,7 @@ import {exerciseViews} from './exercise-view.mjs';
 import {localMediaViewer} from './local-media-viewer.mjs';
 import {mountSetupFrames} from './exercise-setup-frames.mjs';
 import {primaryRail, primaryTabs} from './primary-rail.mjs';
+import {workoutRoutes, workoutViews} from './workouts-view.mjs';
 
 const $ = selector => document.querySelector(selector);
 const shortFloor = matchMedia('(max-height:650px)');
@@ -88,6 +89,7 @@ const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
 const gyms = gymViews({getStore:()=>store, frame, reveal:revealRecovery, navigate});
 const library = exerciseViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,mediaViewer});
+const workouts = workoutViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,openDemo:()=>advance('open')});
 const repairNeeded = error => error instanceof WorkoutExerciseUnavailable || error instanceof WorkoutTemplateUnavailable;
 const repairMessage = 'This workout needs repair before it can start. Its template or a linked exercise is unavailable.';
 async function refreshHome() {
@@ -274,6 +276,7 @@ function closeSheet(focus=sheet,steps=1){
 history.scrollRestoration='manual';
 const gymRoutes = ['gyms','gym-editor'];
 const retainedRoute = state => gymRoutes.includes(state?.spottr) || ['exercises','exercise','exercise-new','exercise-edit','exercise-copy'].includes(state?.spottr) ||
+  workoutRoutes.includes(state?.spottr) ||
   ['history','settings'].includes(state?.spottr) && state.fromPrimary==='exercises';
 if (!retainedRoute(history.state)) history.replaceState({spottr:'home'},'');
 const missingPreference = 'Could not read PR celebrations on this device.';
@@ -344,6 +347,9 @@ async function navigate(){
     return read;
   }
   if (state?.spottr==='exercises') return library.list(state);
+  if (state?.spottr==='workouts') return workouts.list(state);
+  if (state?.spottr==='workout-detail') return workouts.detail(state);
+  if (['workout-new','workout-edit'].includes(state?.spottr)) return workouts.edit(state);
   if (state?.spottr==='exercise') return library.detail(state);
   if (['exercise-new','exercise-edit','exercise-copy'].includes(state?.spottr)) return library.editor.render(state);
   if (state?.spottr==='gyms') return gyms.list();
@@ -384,7 +390,7 @@ async function navigate(){
   } catch { alertUser('Could not open progress on this device. Try again.'); }
   finally {lock(false);}
 }
-addEventListener('popstate',()=>{if (!mediaViewer.interceptBack() && !library.editor.interceptBack() && !gyms.interceptBack()) navigate();});
+addEventListener('popstate',()=>{if (!mediaViewer.interceptBack() && !library.editor.interceptBack() && !gyms.interceptBack() && !workouts.interceptBack()) navigate();});
 addEventListener('keydown',event=>{
   if (event.key==='Escape' && sheet && !busy && !closingSheet) {event.preventDefault();closeSheet();}
 });
@@ -544,7 +550,10 @@ async function advance(action,restore) {
     floor();
     if (readFailed) alertUser(missingPreference);
   } catch (error) {
-    if (action==='open' && repairNeeded(error)) {future=undefined;previewError=error;home();revealRecovery($('#notice'));}
+    if (action==='open' && history.state?.spottr==='workouts') {
+      alertUser(repairNeeded(error)?repairMessage:'Could not open the demo workout. Try again.');
+      revealRecovery($('#notice'));
+    } else if (action==='open' && repairNeeded(error)) {future=undefined;previewError=error;home();revealRecovery($('#notice'));}
     else alertUser('Could not save progress on this device. Try again.');
   } finally { lock(false); }
 }
@@ -731,7 +740,7 @@ async function commit(action){
     $('#status').textContent=saved.fresh ? `Set saved. ${actual(r)}.${celebrate&&title(r)?' '+title(r):''} Rest started.` : '';
   }
 }
-document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!e.target.closest('.gym-screen, .exercise-screen')&&!busy)edit()});
+document.addEventListener('input',e=>{if(e.target.matches('input:not([readonly])')&&!e.target.closest('.gym-screen, .exercise-screen, .workouts-screen')&&!busy)edit()});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||busy||closingSheet||b.disabled||b.getAttribute('aria-disabled')==='true')return;
   if (b.dataset.move) return updateQueue('move',{id:b.dataset.occurrence,direction:Number(b.dataset.move)},b);

@@ -1,0 +1,47 @@
+/* The workout planning screens share the existing kit, not the floor layout. */
+body:has(> main > .workouts-screen) {
+  height:100dvh;display:grid;grid-template-rows:minmax(0,1fr) auto;overflow:hidden;
+}
+main:has(> .workouts-screen) {overflow:auto;scroll-padding:12px;}
+.workouts-screen {
+  min-height:100%;padding:calc(12px + env(safe-area-inset-top)) 18px calc(36px + env(safe-area-inset-bottom));
+  overflow-wrap:anywhere;
+}
+.workouts-screen .wrap {width:100%;max-width:590px;}
+.workouts-mast {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;}
+.workouts-mast img {width:clamp(48px,20vw,100px);}
+.workouts-columns {display:grid;align-items:start;gap:22px;}
+.workouts-columns > * {min-width:0;}
+.workouts-screen button {min-height:46px;}
+.workouts-screen .btn {margin-top:0;}
+.workouts-mast h1,.workouts-card h1 {margin-block:10px;}
+.workouts-card {background:var(--yellow,#ffd650);}
+.workouts-card,.workouts-demo {border:2px solid var(--ink);border-radius:16px;padding:16px;}
+.workouts-demo {background:white;}
+.workouts-demo button,.workouts-card button {margin-top:8px;}
+.workouts-row {width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:start;padding:12px;}
+.workouts-row span {min-width:0;}
+.workouts-row small {display:block;}
+#workouts-list ul,.workouts-plan ul {list-style:none;padding:0;}
+#workouts-list li+li {margin-top:8px;}
+.workouts-plan {padding-inline-start:28px;}
+.workouts-plan > li {border-bottom:2px solid var(--ink);padding-block:8px;}
+.workouts-plan ul {display:flex;flex-wrap:wrap;gap:6px 12px;margin-block:8px;}
+.workouts-plan ul li {white-space:nowrap;}
+.workouts-spine {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;}
+.workouts-spine i {height:6px;width:12px;background:var(--ink);}
+.workouts-editor form {display:grid;gap:10px;}
+.workouts-editor form p {margin:0;}
+.workouts-editor form p:empty,.workouts-editor form div[role=alert]:empty {display:none;}
+.workouts-editor input,.workouts-editor select {display:block;width:100%;min-width:0;margin-top:5px;padding:10px;font:inherit;border:2px solid var(--ink);border-radius:10px;background:white;}
+.workouts-editor select {min-height:46px;text-overflow:ellipsis;}
+.workouts-editor dialog {width:min(calc(100% - 24px),390px);padding:20px;border:2px solid var(--ink);border-radius:16px;}
+.workouts-editor dialog::backdrop {background:#15102499;}
+.workouts-editor dialog button {width:100%;margin:4px 0;}
+@media(max-width:365px) {.workouts-screen {padding-inline:12px;}}
+@media(min-width:860px) {
+  .workouts-screen {padding-inline:36px;}
+  .workouts-screen .wrap {max-width:988px;}
+  .workouts-columns {grid-template-columns:4fr 5fr;gap:44px;}
+  .workouts-editor {max-width:590px;margin-inline:auto;}
+}

@@ -51,7 +51,7 @@ async function exerciseLibraryUI({browser,url,blockWrites}) {
     await page.goto(url);
     await $('#open').waitFor();
     await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
-    assert.deepEqual(await $('.primary-rail button').allTextContents(),['Home','Exercises','History','Settings']);
+    assert.deepEqual(await $('.primary-rail button').allTextContents(),['Home','Exercises','Workouts','History','Settings']);
     await $('#rail-exercises').focus();await key('Enter');await focused('h1');
     await page.getByRole('heading',{name:'No exercises yet'}).waitFor();
     assert.equal(await search.count(),0);
