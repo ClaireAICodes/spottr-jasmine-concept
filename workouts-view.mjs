@@ -155,8 +155,11 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
       if (!atEditor) recover(state);
       state.picker=undefined;
       show('<h1>Workout editor</h1>').replaceWith(state.panel);
-      const target=picker.row ? state.insert(picker.row) : $('workout-add-exercise');
-      focus(target,picker.y);
+      if (picker.row) focus(state.insert(picker.row),picker.y);
+      else {
+        $('workout-add-exercise').focus({preventScroll:true});
+        scroller().scrollTop=picker.y;
+      }
       if (!atEditor && !picker.returning && state.dirty()) state.confirm();
       return true;
     }
@@ -217,14 +220,14 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         lineup.innerHTML=rows.length?rows.map((row,i)=>{
           const exercise=library.get(row.exerciseId), name=exercise?.name ?? 'Exercise unavailable';
           const label=`Exercise ${i+1}, ${name}`;
-          return `<section class="workout-occurrence" aria-labelledby="${heading(row.key)}"><div class="workout-occurrence-head">
-            <h3 id="${heading(row.key)}" tabindex="-1">${i+1}. ${exercise?`<span class="exercise-bib">#${String(exercise.bib).padStart(2,'0')}</span> `:''}<bdi>${escape(name)}</bdi></h3>
-            <button type="button" class="link" id="${options(row.key)}" aria-label="${escape(label)} options">Options</button></div>
+          return `<section class="workout-occurrence" aria-labelledby="${escape(heading(row.key))}"><div class="workout-occurrence-head">
+            <h3 id="${escape(heading(row.key))}" tabindex="-1">${i+1}. ${exercise?`<span class="exercise-bib">#${String(exercise.bib).padStart(2,'0')}</span> `:''}<bdi>${escape(name)}</bdi></h3>
+            <button type="button" class="link" id="${escape(options(row.key))}" aria-label="${escape(label)} options">Options</button></div>
             ${row.slots.map((slot,j)=>`<div class="workout-slot"><span aria-hidden="true">${j+1}</span>${['kg','reps'].map(field=>{
               const fieldId=inputId(slot,field);
-              return `<label>${field}<input type="text" id="${fieldId}" inputmode="${field==='kg'?'decimal':'numeric'}" aria-label="${escape(`${label}, set ${j+1}, ${field}`)}" aria-describedby="${fieldId}-error"><small id="${fieldId}-error" role="alert"></small></label>`;
-            }).join('')}<button type="button" class="link" id="${options(slot.key)}" aria-label="${escape(`${label}, set ${j+1} options`)}">Options</button></div>`).join('')}
-            <button type="button" class="link" id="workout-add-${row.key}" aria-label="${escape(`Add set to ${label}`)}">＋ Add set</button></section>`;
+              return `<label>${field}<input type="text" id="${escape(fieldId)}" inputmode="${field==='kg'?'decimal':'numeric'}" aria-label="${escape(`${label}, set ${j+1}, ${field}`)}" aria-describedby="${escape(fieldId)}-error"><small id="${escape(fieldId)}-error" role="alert"></small></label>`;
+            }).join('')}<button type="button" class="link" id="${escape(options(slot.key))}" aria-label="${escape(`${label}, set ${j+1} options`)}">Options</button></div>`).join('')}
+            <button type="button" class="link" id="workout-add-${escape(row.key)}" aria-label="${escape(`Add set to ${label}`)}">＋ Add set</button></section>`;
         }).join(''):'<p>No exercises planned.</p>';
         for (const [i,row] of rows.entries()) {
           $(options(row.key)).onclick=()=>menu(rows,i,`Exercise ${i+1}`,false);
@@ -247,12 +250,13 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
           items.splice(index,1);items.splice(index+offset,0,item);
           renderRows();focus($(options(item.key)));announce(`${label} moved to position ${index+offset+1}.`);
         };
+        const opener=$(options(item.key));
         confirm(`${label} options`,isSlot && items.length===1?'Remove the exercise to remove its last set.':'Move or remove this item.',[
           ['Move up',()=>move(-1),index===0],['Move down',()=>move(1),index===items.length-1],
           ['Remove',()=>confirm(`Remove ${label.toLowerCase()}?`,isSlot?'This removes its planned target.':'This removes the occurrence and all its planned targets, not the shared exercise.','Remove',()=>{
             items.splice(index,1);renderRows();
             const next=items[index] ?? items[index-1];focus(next?$(options(next.key)):add);
-          }),isSlot && items.length===1]
+          },opener),isSlot && items.length===1]
         ]);
       }
       state.insert=exercise=>{
@@ -287,10 +291,10 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
       };
       state.dirty=()=>name.value!==initialName || value!==initialGym || JSON.stringify(rows)!==initialRows;
       $('workout-cancel').onclick=()=>leave();
-      function confirm(title,text,label,action) {
+      function confirm(title,text,label,action,opener=document.activeElement) {
         if (dialog.open) return;
-        const active=document.activeElement, y=scroller().scrollTop;
-        resume=()=>{active?.focus({preventScroll:true});scroller().scrollTop=y;};
+        const y=scroller().scrollTop;
+        resume=()=>{opener?.focus({preventScroll:true});scroller().scrollTop=y;};
         $('workout-confirm-title').textContent=title;
         dialog.querySelector('p').textContent=text;
         dialog.querySelectorAll('[data-workout-command]').forEach(button=>button.remove());
@@ -397,6 +401,8 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
     if (!picker || route.picker!==picker.key || picker.returning) return false;
     state.query=route.spottr==='exercises'?route.query:route.rosterReturn?.query;
     picker.returning=true;picker.row=row;
+    const panel=document.getElementById('exercise-screen');
+    if (panel) panel.inert=true;
     history.back();return true;
   }
   const ownsPicker=key=>editor?.picker?.key===key;
