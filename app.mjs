@@ -263,7 +263,7 @@ function renderSheet(kind){
   }
   if (kind==='review') {
     const offer = templateOffer(c,'order');
-    const panel = c.sourceBlocked ? `<h1>Save this order?</h1>${copyConflict('order',c.sourceBlocked)}${button('continue-review','Continue workout','link')}` :
+    const panel = c.sourceBlocked ? `<h1>Save this order?</h1>${copyConflict('order',c.sourceBlocked,c.source?.origin==='personal'?c.plan:undefined)}${button('continue-review','Continue workout','link')}` :
       offer ? orderReview(c,offer) : `<h1>Save this order?</h1><p>There’s no order change to save.</p>${button('continue-review','Continue workout','link')}`;
     frame(`${panel}${issue}${c.phase==='rest'?restDock(p):''}`,true,'','review');
     presented=offer;

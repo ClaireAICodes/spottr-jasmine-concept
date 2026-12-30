@@ -137,4 +137,123 @@ async function exercisePersonalConsent({browser,url,abortNext,denyOrigin}) {
   }
 }
 
-module.exports={exercisePersonalConsent};
+async function exercisePersonalOrder({browser,url,abortNext,denyOrigin}) {
+  for (const [mode,width] of [['retry',320],['accept',1280],['decline',320],['ignore',1280],['conflict',1280]]) {
+    const context=await browser.newContext({viewport:{width,height:width===320?568:800},reducedMotion:'reduce'});
+    try {
+      const page=await context.newPage(), $=controls(page), errors=[];
+      page.on('pageerror',error=>errors.push(error.message));
+      page.setDefaultTimeout(7000);
+      await page.goto(url);
+      await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+      await context.setOffline(true);denyOrigin(true);
+      assert.equal(await page.evaluate(()=>fetch('uncached-order').then(()=>false,()=>true)),true);
+      await call(page,'read');
+      await page.evaluate(async()=>{
+        const canvas=document.createElement('canvas');canvas.width=16;canvas.height=16;
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg'));
+        await window.fixtureStore.createExercise('press',{name:'Synthetic press',setup:'Seat two',category:'Push'},
+          [{key:'order-photo',kind:'photo',width:16,height:16,blob}]);
+      });
+      const draft={id:'personal',name:'Consent plan',gymId:null,rows};
+      const {template:source}=await call(page,'savePersonalTemplate',{...draft,operationId:'seed',expectedRevision:null});
+      const read=()=>call(page,'readPersonalTemplate',draft.id);
+      const state=()=>call(page,'read');
+      const media=()=>page.evaluate(async()=>{
+        const {blob}=await window.fixtureStore.readMediaAsset('order-photo');
+        return Array.from(new Uint8Array(await blob.arrayBuffer()));
+      });
+      const photo=await media(), demo=(await state()).template;
+      assert.ok(photo.length);
+      const start=async()=>{
+        await $('rail-workouts').click();await $('workout-row-personal').click();await $('workout-start').click();
+        await $('start').waitFor();
+      };
+      await start();
+      const frozen=(await state()).current;
+      await $('skip').click();await $('omit').click();
+      await $('start').click();await $('end').click();await $('kg').fill('22');await $('commit').click();
+      await $('stop').waitFor();
+      await $('queue').click();
+      await page.getByRole('button',{name:'Move Synthetic press down',exact:true}).first().click();
+      await $('review').click();
+      assert.deepEqual(await page.locator('.review tbody td').allTextContents(),
+        ['Synthetic press (1)','Synthetic press (2)','Synthetic press (2)','Synthetic press (1)']);
+      assert.equal(await page.locator('.stub .lab').textContent(),'Consent plan · No gym · Next time');
+      assert.equal(await $('stop').isEnabled(),true);
+      const moved=(await state()).current;
+      const offer={kind:'order',before:['first','repeat'],after:['repeat','first']};
+      assert.deepEqual(moved.order,[frozen.order[1],frozen.order[0]]);
+      for (const slot of frozen.lineup[0].slots) assert.equal(moved.marks[slot.id],'skipped');
+      assert.deepEqual(Object.keys(moved.results),[frozen.lineup[1].slots[0].id]);
+      assert.equal(moved.result.kg,22);
+      assert.deepEqual(await read(),source);
+      let expected=source;
+      const accepted=mode==='accept'||mode==='retry';
+      const other=await context.newPage();
+      assert.equal((await other.goto(url)).fromServiceWorker(),true);
+      try {
+        if (accepted) {
+          if (mode==='retry') {
+            await abortNext(page,'put','sessions');
+            await $('save-template').click();
+            await page.getByText('Template not saved.',{exact:true}).waitFor();
+            assert.equal(await page.evaluate(()=>window.abortedAfterRequest),1);
+            assert.equal(await $('copy-receipt').count(),0);
+            assert.deepEqual(await read(),source);
+            assert.deepEqual((await state()).current,moved);
+            await page.getByRole('button',{name:'Retry template save',exact:true}).click();
+          } else await $('save-template').click();
+          await page.getByText('Template order saved',{exact:true}).waitFor();
+          expected={...source,revision:2,rows:[source.rows[1],source.rows[0]]};
+          const saved=(await state()).current;
+          assert.equal(saved.revision,moved.revision+1);
+          assert.deepEqual(saved.source,expected);
+          assert.deepEqual(await call(other,'decide',moved,offer,true),{stale:true});
+          assert.deepEqual(await call(other,'decide',saved,offer,true),{stale:true});
+          assert.deepEqual((await state()).current,saved);
+        } else if (mode==='decline') {
+          await $('keep-template').click();await page.getByRole('heading',{name:'Set queue'}).waitFor();
+          assert.equal(await $('review').count(),0);
+        } else if (mode==='conflict') {
+          const edit=await call(other,'savePersonalTemplate',{...draft,name:'Concurrent edit',operationId:'edit',expectedRevision:1});
+          expected={...source,name:'Concurrent edit',revision:2};
+          assert.deepEqual(edit.template,expected);
+          await $('save-template').click();
+          await $('copy-receipt').getByText('Template changed elsewhere.',{exact:true}).waitFor();
+          assert.equal(await $('save-template').count(),0);
+        } else {
+          await $('stop').click();await $('start').waitFor();
+          assert.deepEqual(await call(other,'decide',moved,offer,true),{stale:true});
+        }
+        assert.deepEqual(await read(),expected);
+      } finally {await other.close();}
+      assert.equal((await page.reload()).fromServiceWorker(),true);
+      await $('open').click();
+      const resumed=(await state()).current;
+      for (const field of ['plan','lineup','order','marks','results','saved']) assert.deepEqual(resumed[field],moved[field],field);
+      assert.deepEqual(resumed.lineup,frozen.lineup);
+      assert.deepEqual(await media(),photo);
+      if (mode!=='ignore') await $('stop').click();
+      await $('pass').click();await $('finish').click();
+      await page.getByRole('heading',{name:'Workout saved',exact:true}).waitFor();
+      const closed=await state();
+      assert.deepEqual(closed.history[0].lineup,frozen.lineup);
+      assert.deepEqual(closed.history[0].results,moved.results);
+      assert.deepEqual(closed.template,demo);
+      assert.deepEqual(await read(),expected);
+      await $('home').click();await start();
+      const fresh=(await state()).current;
+      assert.equal(fresh.source.revision,expected.revision);
+      assert.deepEqual(fresh.lineup.map(row=>[row.sourceKey,row.exerciseId,row.media[0].key,
+        row.slots.map(slot=>[slot.sourceKey,slot.targetKg,slot.targetReps])]),(accepted?['repeat','first']:['first','repeat']).map(key=>
+        key==='first'?['first','press','order-photo',[['warm',20,15],['work',35,8]]]:['repeat','press','order-photo',[['drop',17.25,12],['backoff',12,14]]]));
+      assert.deepEqual(fresh.marks,{});
+      assert.deepEqual((await state()).history,closed.history);
+      assert.deepEqual(errors,[]);
+      console.log(`Offline personal order ${mode} ${width}px: exact order, frozen Resume/History, media and fresh Start PASS`);
+    } finally {denyOrigin(false);await context.close();}
+  }
+}
+
+module.exports={exercisePersonalConsent,exercisePersonalOrder};

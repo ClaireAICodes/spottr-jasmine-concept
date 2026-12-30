@@ -104,7 +104,7 @@ function personalMapping(source) {
 export function templateOffer(session, kind) {
   const {source} = session;
   const personal = source?.origin==='personal';
-  if ((personal && kind==='order') || session.sourceBlocked || !mapping(session,source) ||
+  if (session.sourceBlocked || !mapping(session,source) ||
       (personal && !personalMapping(source))) return;
   if (kind==='order') {
     if (!orderPhases.includes(session.phase) || session.orderDecision) return;

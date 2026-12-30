@@ -3,13 +3,13 @@ import test from 'node:test';
 import {defaultTemplate, newSession, plannedSet, transition} from '../workout.mjs';
 import {adjustTarget, templateOffer, decideTemplate} from '../template.mjs';
 
-test('personal consent patches only the addressed slot of a repeated exercise; order remains local', () => {
+test('personal target consent patches only the addressed slot; it does not promote pending order', () => {
   const row = defaultTemplate().rows[0];
   const source = {id:'personal',origin:'personal',state:'ready',revision:1,rows:[row,
     {...row,key:'repeat',slots:[{key:'repeat-slot',targetKg:65,targetReps:9}]}]};
   const initial = newSession('personal-run',0,undefined,source);
   const moved = transition(initial,'move',1,{id:initial.order[1],direction:-1});
-  assert.equal(templateOffer(moved,'order'),undefined);
+  assert.deepEqual(templateOffer(moved,'order'),{kind:'order',before:[row.key,'repeat'],after:['repeat',row.key]});
   assert.deepEqual(decideTemplate(moved,source,{kind:'order'},true),{stale:true});
   const slotId=initial.lineup[1].slots[0].id;
   const selected=transition(moved,'select',2,{id:slotId});
@@ -25,6 +25,7 @@ test('personal consent patches only the addressed slot of a repeated exercise; o
   Object.assign(expected.rows[1].slots[0],{targetKg:75,targetReps:6});
   expected.revision=2;
   assert.deepEqual(accepted.template,expected);
+  assert.deepEqual(templateOffer(accepted.session,'order'),templateOffer(moved,'order'));
   assert.deepEqual(accepted.session.lineup,initial.lineup);
   assert.deepEqual(decideTemplate(accepted.session,expected,offer,true),{stale:true});
   for (const bad of [undefined,{...source,id:'other'},{...source,origin:'demo'},{...source,state:'draft'},
@@ -74,6 +75,28 @@ test('order consent moves full occurrences, including skipped ones; decline cann
   assert.equal(templateOffer(accepted.session,'order'),undefined);
   const moved = transition(accepted.session,'move',3,{id:press,direction:1});
   assert.deepEqual(templateOffer(moved,'order').before,['row','press','pull','curl']);
+});
+
+test('personal order fails closed on missing, changed or ambiguous source and forged permutations', () => {
+  const source={...defaultTemplate(),id:'personal',origin:'personal',state:'ready',revision:1};
+  const initial=newSession('personal-order',0,undefined,source);
+  const moved=transition(initial,'move',1,{id:initial.order[0],direction:1});
+  const offer=templateOffer(moved,'order');
+  assert.deepEqual(offer.after,['row','press','pull','curl']);
+  assert.deepEqual(decideTemplate(moved,source,{...offer,after:['row','press','pull','pull']},true),{stale:true});
+  assert.equal(templateOffer({...moved,order:[moved.order[0],...moved.order.slice(0,-1)]},'order'),undefined);
+  const ambiguous=structuredClone(source);
+  ambiguous.rows[1].slots[0].key=ambiguous.rows[0].slots[0].key;
+  const altered=structuredClone(source);
+  altered.rows[1].slots[0].targetReps++;
+  for (const [live,conflict] of [[undefined,'missing'],[ambiguous,'missing'],[altered,'changed'],
+    [{...source,id:'other'},'missing'],[{...source,revision:2},'changed']]) {
+    const decision=decideTemplate(moved,live,offer,true);
+    assert.equal(decision.conflict,conflict);
+    assert.equal(decision.template,undefined);
+    assert.deepEqual(decision.session.order,moved.order);
+    assert.equal(templateOffer(decision.session,'order'),undefined);
+  }
 });
 
 test('a forged proposal, later revision or ambiguous mapping cannot patch a template', () => {

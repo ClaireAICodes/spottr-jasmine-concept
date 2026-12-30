@@ -523,15 +523,18 @@ export async function openWorkoutStore() {
           current.source?.revision!==expected.source?.revision) return {stale:true};
       const durable = await attach(current,sets);
       const personal = current.source?.origin==='personal';
-      if (personal && (offer?.kind==='order' || typeof current.source.id!=='string' ||
+      if (personal && (typeof current.source.id!=='string' ||
           !current.source.id || current.source.id.trim()!==current.source.id)) return {stale:true};
       const source = personal?await readPersonal(meta,current.source.id):await request(meta.get(templateKey));
       let result = decideTemplate(durable,source,offer,accept);
       if (personal && result.template) {
-        // The offer was re-derived and its keyed mapping validated before this read.
-        const {exerciseId} = source.rows.find(row=>row.key===offer.occurrenceKey);
-        if ((await request(exercises.get(exerciseId)))?.id!==exerciseId) {
-          result = decideTemplate(durable,undefined,offer,accept);
+        // Order consent touches every occurrence; target consent still checks only its selected link.
+        const affected = offer.kind==='order' ? source.rows : source.rows.filter(row=>row.key===offer.occurrenceKey);
+        for (const exerciseId of new Set(affected.map(row=>row.exerciseId))) {
+          if ((await request(exercises.get(exerciseId)))?.id!==exerciseId) {
+            result = decideTemplate(durable,undefined,offer,accept);
+            break;
+          }
         }
       }
       if (result.stale) return result;
