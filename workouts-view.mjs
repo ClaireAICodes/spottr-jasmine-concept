@@ -29,7 +29,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
   function push(spottr,id,button) {
     const parent={...history.state,returnTo:{id:button.id,y:scroller().scrollTop}};
     history.replaceState(parent,'');
-    history.pushState({spottr,id,...(spottr==='workout-detail'?{}:{editorKey:crypto.randomUUID(),parent})},'');
+    history.pushState({spottr,id,parent,...(spottr==='workout-detail'?{}:{editorKey:crypto.randomUUID()})},'');
     navigate();
   }
   function readIssue(area,message,retry,label='Try again') {
@@ -51,7 +51,10 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         if (!panel.isConnected) return;
         rows.sort((a,b)=>a.name.localeCompare(b.name));
         area.innerHTML=`<p id="workouts-count">${rows.length} personal ${rows.length===1?'workout':'workouts'}</p>`+
-          (rows.length?`<ul>${rows.map(row=>`<li><button class="workouts-row" id="${escape(rowId(row.id))}"><span dir="auto"><b>${escape(row.name)}</b><small>${escape(association(profiles,row.gymId))}</small></span><strong>${row.state==='draft'?'Draft':'Saved'}</strong></button></li>`).join('')}</ul>`:'<p>No personal workouts yet.</p>');
+          (rows.length?`<ul>${rows.map(row=>{
+            const gym=profiles.find(p=>p.id===row.gymId);
+            return `<li><button class="workouts-row" id="${escape(rowId(row.id))}"><span dir="auto"><b>${escape(row.name)}</b><small>${escape(gym?gymLabel(profiles,gym):association(profiles,row.gymId))}</small><small>${row.rows.length?`${row.rows.length} exercises · ${row.rows.reduce((n,r)=>n+r.slots.length,0)} sets`:'Draft · No exercises'}</small></span><strong aria-hidden="true">›</strong></button></li>`;
+          }).join('')}</ul>`:'<p>No personal workouts yet.</p>');
         for (const {id} of rows) $(rowId(id)).onclick=event=>push('workout-detail',id,event.currentTarget);
         if (route.returnTo || retry) focus($(route.returnTo?.id) ?? add,route.returnTo?.y);
       } catch {
@@ -118,7 +121,13 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
 
   function recover(state) {
     if (history.state?.editorKey===state.route.editorKey) return;
-    history.pushState(state.route.parent,'');
+    const parent=state.route.parent;
+    const atParent=history.state?.spottr===parent.spottr && history.state?.id===parent.id;
+    if (atParent) history.replaceState(parent,'');
+    else {
+      if (parent.spottr==='workout-detail' && history.state?.spottr!=='workouts') history.pushState(parent.parent,'');
+      history.pushState(parent,'');
+    }
     history.pushState(state.route,'');
   }
   function finishRestore(state,restored) {
@@ -163,7 +172,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
       if (editing) return leave(true);
       // Forward from the list should reopen the saved detail, not a new editor.
       state.leaving=true;
-      history.replaceState({spottr:'workout-detail',id:row.id,created:true},'');
+      history.replaceState({spottr:'workout-detail',id:row.id,created:true,parent:route.parent},'');
       navigate();
     }
     function form(base,profiles) {
@@ -257,7 +266,8 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         let next;
         try {
           const result=await getStore().savePersonalTemplate(intent);
-          if (result.status==='saved' || result.status==='unchanged') next=()=>saved(result.template);
+          if (result.status==='unchanged' && result.template.revision!==(intent.expectedRevision ?? 0)+1) conflict('Workout changed elsewhere.',result.template);
+          else if (result.status==='saved' || result.status==='unchanged') next=()=>saved(result.template);
           else if (result.status==='stale') conflict('Workout changed elsewhere.',result.template);
           else if (result.status==='missing') conflict('Workout unavailable.');
           else if (result.status==='gym-unavailable') {

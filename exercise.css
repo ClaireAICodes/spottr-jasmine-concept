@@ -18,7 +18,7 @@ body.with-primary-rail, body:has(> main > .exercise-screen) {
 .primary-rail button[aria-current=page] {color:var(--blue);background:#e9eefc;}
 .primary-rail button:focus-visible {outline-offset:-4px;}
 @media (max-width:365px) {
-  .primary-rail:not([hidden]) {gap:0;padding-inline:3px;}
+  .primary-rail:not([hidden]) {gap:0;padding-inline:max(3px,env(safe-area-inset-left)) max(3px,env(safe-area-inset-right));}
   .primary-rail button {font-size:12px;}
 }
 .exercise-screen {

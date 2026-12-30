@@ -78,7 +78,7 @@ function frame(body,floor=true,id='',subview,viewClass='',primary){
   presented = undefined;
   const parent=history.state?.fromPrimary;
   const backLabel=primary && primaryTabs.includes(parent) && parent!=='home'?`← Back to ${parent[0].toUpperCase()+parent.slice(1)}`:'↙ Home';
-  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home',backLabel,'link')}${floor?'<strong class="lab">Upper body</strong>':''}${badge('Demo')}</div>`;
+  const head=`<div class="flex">${sheet?button('back','← Back','link'):button('home',backLabel,'link')}${floor?'<strong class="lab">Upper body</strong>':''}${badge(primary==='workouts'?'On this device':'Demo')}</div>`;
   $('main').innerHTML=`<section id="${id}" class="${sheet==='queue'?'sheet':sheet==='review'?'floor template-review':floor?'floor':''} ${viewClass}"><div class="wrap">${id?'':head}${body}</div></section>`;
   document.body.classList.toggle('with-primary-rail',!!primary);
   primaryRail(primary,openPrimary);
@@ -277,7 +277,7 @@ history.scrollRestoration='manual';
 const gymRoutes = ['gyms','gym-editor'];
 const retainedRoute = state => gymRoutes.includes(state?.spottr) || ['exercises','exercise','exercise-new','exercise-edit','exercise-copy'].includes(state?.spottr) ||
   workoutRoutes.includes(state?.spottr) ||
-  ['history','settings'].includes(state?.spottr) && state.fromPrimary==='exercises';
+  ['history','settings'].includes(state?.spottr) && ['exercises','workouts'].includes(state.fromPrimary);
 if (!retainedRoute(history.state)) history.replaceState({spottr:'home'},'');
 const missingPreference = 'Could not read PR celebrations on this device.';
 function settingsView() {
