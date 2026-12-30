@@ -37,3 +37,5 @@ details[open]{padding-bottom:16px}details .record{display:grid;gap:14px;margin-t
 #home .art-personal img {position:static;width:100%;grid-area:1/2;}
 #home .art-copy {grid-area:1/1;min-width:0;overflow-wrap:anywhere;}
 #home .art-copy h1 {font-size:clamp(30px,10cqw,48px);line-height:1.02;margin:10px 0;}
+#home .art-full-title {grid-template-columns:minmax(0,1fr);}
+#home .art-full-title h1 {font-size:clamp(24px,7cqw,40px);}
