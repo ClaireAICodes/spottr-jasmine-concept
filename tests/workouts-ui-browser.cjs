@@ -438,7 +438,9 @@ const server=createServer((req,res)=>{
         await resumed.locator('#kg').fill('25');await resumed.locator('#reps').fill('10');
         await resumed.locator('#apply').click();
         await resumed.locator('#start').waitFor();
-        assert.equal(await resumed.locator('#target-copy').textContent(),'');
+        await resumed.locator('#save-template').click();
+        await resumed.locator('#copy-receipt').getByText('No matching template slot.',{exact:true}).waitFor();
+        assert.equal(await resumed.locator('#save-template').count(),0);
       } finally {await resumed.close();}
       const adjusted=(await store('read')).current;
       assert.equal(adjusted.overrides[snap.setId].targetKg,25);
@@ -448,7 +450,7 @@ const server=createServer((req,res)=>{
       assert.deepEqual((await store('read')).history,started.history);
       assert.deepEqual(errors,[]);
       await context.close();
-      console.log(`Chrome ${browser.version()} ${width}px: offline metadata, lineup, copy, demo, personal Start, stale revision, exact frozen identities/targets/media, cold Resume, source-write fence`);
+      console.log(`Chrome ${browser.version()} ${width}px: offline metadata, lineup, copy, demo, personal Start, stale revision, exact frozen identities/targets/media, cold Resume, removed source fails closed`);
     }
   } finally {await browser?.close();server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

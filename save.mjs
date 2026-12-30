@@ -515,21 +515,32 @@ export async function openWorkoutStore() {
       await request(meta.put(session.id,'active'));
       return {status:'started',session};
     },[...stores,'gyms',...exerciseRows,mediaStore]),
-    decide: (expected, offer, accept) => run('readwrite', async (meta,sessions,sets) => {
+    decide: (expected, offer, accept) => run('readwrite', async (meta,sessions,sets,exercises) => {
       if (await request(meta.get('active')) !== expected.id) return {stale:true};
       const current = await request(sessions.get(expected.id));
       if (!current || current.revision!==expected.revision || current.phase!==expected.phase ||
-          current.source?.id!==expected.source?.id || current.source?.revision!==expected.source?.revision) return {stale:true};
-      if (current.source?.origin==='personal') return {stale:true};
+          current.source?.id!==expected.source?.id || current.source?.origin!==expected.source?.origin ||
+          current.source?.revision!==expected.source?.revision) return {stale:true};
       const durable = await attach(current,sets);
-      const result = decideTemplate(durable,await request(meta.get(templateKey)),offer,accept);
+      const personal = current.source?.origin==='personal';
+      if (personal && (offer?.kind==='order' || typeof current.source.id!=='string' ||
+          !current.source.id || current.source.id.trim()!==current.source.id)) return {stale:true};
+      const source = personal?await readPersonal(meta,current.source.id):await request(meta.get(templateKey));
+      let result = decideTemplate(durable,source,offer,accept);
+      if (personal && result.template) {
+        // The offer was re-derived and its keyed mapping validated before this read.
+        const {exerciseId} = source.rows.find(row=>row.key===offer.occurrenceKey);
+        if ((await request(exercises.get(exerciseId)))?.id!==exerciseId) {
+          result = decideTemplate(durable,undefined,offer,accept);
+        }
+      }
       if (result.stale) return result;
-      if (result.template) await request(meta.put(result.template,templateKey));
+      if (result.template) await request(meta.put(result.template,personal?personalKey(source.id):templateKey));
       // Results belong to the append-only set store, never to the session record.
       const {result:_last,results:_all,...next} = result.session;
       await request(sessions.put(next));
       return result;
-    }),
+    },[...stores,...exerciseRows]),
     change: (expected,action,draft) => run('readwrite', async (meta,sessions,sets) => {
       const current = await request(sessions.get(expected.id));
       if (!current) throw new Error('Missing workout');

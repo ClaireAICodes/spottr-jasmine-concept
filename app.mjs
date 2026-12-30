@@ -161,7 +161,8 @@ function fillTargetSlip() {
   if (!area) return;
   presented = templateOffer(c,c.phase);
   const slot = presented && plannedSet(c,presented.slotId);
-  area.innerHTML = c.sourceBlocked ? copyConflict(c.phase,c.sourceBlocked) : targetSlip(presented,slot && label(slot),freshReceipt);
+  const personalPlan = c.source?.origin==='personal'?c.plan:undefined;
+  area.innerHTML = c.sourceBlocked ? copyConflict(c.phase,c.sourceBlocked,personalPlan) : targetSlip(presented,slot && label(slot),freshReceipt,personalPlan);
   freshReceipt=false;
 }
 function placeReadySlip() {

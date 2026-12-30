@@ -3,6 +3,39 @@ import test from 'node:test';
 import {defaultTemplate, newSession, plannedSet, transition} from '../workout.mjs';
 import {adjustTarget, templateOffer, decideTemplate} from '../template.mjs';
 
+test('personal consent patches only the addressed slot of a repeated exercise; order remains local', () => {
+  const row = defaultTemplate().rows[0];
+  const source = {id:'personal',origin:'personal',state:'ready',revision:1,rows:[row,
+    {...row,key:'repeat',slots:[{key:'repeat-slot',targetKg:65,targetReps:9}]}]};
+  const initial = newSession('personal-run',0,undefined,source);
+  const moved = transition(initial,'move',1,{id:initial.order[1],direction:-1});
+  assert.equal(templateOffer(moved,'order'),undefined);
+  assert.deepEqual(decideTemplate(moved,source,{kind:'order'},true),{stale:true});
+  const slotId=initial.lineup[1].slots[0].id;
+  const selected=transition(moved,'select',2,{id:slotId});
+  const s = adjustTarget(selected,slotId,{kg:'75',reps:'6'});
+  const offer = templateOffer(s,'ready');
+  assert.equal(offer.occurrenceKey,'repeat');
+  assert.equal(offer.slotKey,'repeat-slot');
+  const declined = decideTemplate(s,source,offer,false);
+  assert.equal(declined.template,undefined);
+  assert.equal(templateOffer(declined.session,'ready').decision,'declined');
+  const accepted = decideTemplate(s,source,offer,true);
+  const expected = structuredClone(source);
+  Object.assign(expected.rows[1].slots[0],{targetKg:75,targetReps:6});
+  expected.revision=2;
+  assert.deepEqual(accepted.template,expected);
+  assert.deepEqual(accepted.session.lineup,initial.lineup);
+  assert.deepEqual(decideTemplate(accepted.session,expected,offer,true),{stale:true});
+  for (const bad of [undefined,{...source,id:'other'},{...source,origin:'demo'},{...source,state:'draft'},
+    {...source,revision:2},{...source,rows:[row,{...source.rows[1],exerciseId:'other'}]},
+    {...source,rows:[row,{...source.rows[1],slots:[{...source.rows[1].slots[0],key:row.slots[0].key}]}]}]) {
+    const result=decideTemplate(s,bad,offer,true);
+    assert.ok(result.conflict);
+    assert.equal(result.template,undefined);
+  }
+});
+
 test('today’s target is independent, and a post-log update follows the saved slot, not the cursor', () => {
   const template = defaultTemplate();
   const initial = newSession('workout',0,undefined,template);

@@ -93,9 +93,19 @@ export function adjustTarget(session, slotId, draft) {
   return {...session,revision:session.revision+1,overrides:{...session.overrides,[slotId]:target},readyDecisions};
 }
 
+// Personal authoring allocates keys across the entire plan, not per row.
+function personalMapping(source) {
+  return source.state==='ready' && source.id.trim()===source.id && source.id.length>0 &&
+    source.revision>=1 && source.revision<Number.MAX_SAFE_INTEGER &&
+    uniqueKeys(source.rows.flatMap(row=>[row.key,...row.slots.map(slot=>slot.key)])) &&
+    source.rows.every(row=>typeof row.exerciseId==='string' && row.exerciseId.length>0 && row.exerciseId.trim()===row.exerciseId);
+}
+
 export function templateOffer(session, kind) {
   const {source} = session;
-  if (source?.origin==='personal' || session.sourceBlocked || !mapping(session,source)) return;
+  const personal = source?.origin==='personal';
+  if ((personal && kind==='order') || session.sourceBlocked || !mapping(session,source) ||
+      (personal && !personalMapping(source))) return;
   if (kind==='order') {
     if (!orderPhases.includes(session.phase) || session.orderDecision) return;
     const before = source.rows.map(row=>row.key);
@@ -131,7 +141,8 @@ export function decideTemplate(session, template, received, accept) {
       JSON.stringify(received)!==JSON.stringify(offer)) return {stale:true};
   const {source} = session;
   const next = {...session,revision:session.revision+1};
-  const mapped = template?.id===source.id && mapping(session,template);
+  const mapped = template?.id===source.id && template.origin===source.origin && mapping(session,template) &&
+    (source.origin!=='personal' || personalMapping(template));
   const unchanged = mapped && template.revision===source.revision &&
     equalOrder(source.rows.map(row=>row.key),template.rows.map(row=>row.key)) &&
     source.rows.every((row,i)=>row.slots.every((slot,j)=>{

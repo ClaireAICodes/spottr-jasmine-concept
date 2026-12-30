@@ -86,6 +86,7 @@ async function finishLineup(page) {
   const browser = await chromium.launch({channel:'chrome'});
   console.log(`Chrome ${browser.version()} at ${url}`);
   try {
+    if (process.env.SPOTTR_PERSONAL_CONSENT_ONLY === '1') return await require('./personal-consent-browser.cjs').exercisePersonalConsent({browser,url,abortNext,denyOrigin:value=>{originDenied=value;}});
     if (process.env.SPOTTR_RECOVERY_ONLY) return await exerciseRecovery({browser,url,abortNext,blockWrites,evidence},process.env.SPOTTR_RECOVERY_ONLY);
     if (process.env.SPOTTR_GYM_LOCATION_ONLY === '1') return await exerciseGymLocation({browser,url,abortNext,blockWrites,evidence});
     if (process.env.SPOTTR_GYM_UI_ONLY === '1') return await exerciseGymUI({browser,url,abortNext,evidence});
