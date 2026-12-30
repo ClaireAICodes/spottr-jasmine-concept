@@ -15,7 +15,7 @@ const focus = el => {
   el?.scrollIntoView({block:'nearest',behavior:'instant'});
 };
 
-export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
+export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer,pick,rememberPicker}) {
   function show(header, body, primary) {
     frame(`<header>${header}</header>${body}`,false,'exercise-screen',undefined,'exercise-screen',primary);
     return document.getElementById('exercise-screen');
@@ -30,7 +30,7 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
     if (history.state?.recoveryParent!==route.editorKey) {
       const identity=creating?{spottr:'exercises'}:{spottr:'exercise',exerciseId:route.sourceId ?? route.exerciseId};
       const context=creating?{query:route.rosterReturn?.query}:{rosterReturn:route.rosterReturn};
-      history.pushState({...identity,...context,
+      history.pushState({...identity,...context,picker:route.picker,
         returnTo:parent?.returnTo ?? {id:creating?'exercise-new':route.spottr},recoveryParent:route.editorKey},'');
     }
     const recovered={...route,fromList:undefined,backSteps:undefined,originalSteps:undefined};
@@ -41,11 +41,11 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
     const copying=route.spottr==='exercise-copy';
     flash={id:row.id,text:copying?`Copy saved as #${String(row.bib).padStart(2,'0')}. Original unchanged.`:route.spottr==='exercise-edit'?'Changes saved for future workouts.':'Exercise saved.'};
     if (route.spottr==='exercise-edit') {
-      history.replaceState({spottr:'exercise',exerciseId:row.id,rosterReturn:route.rosterReturn,fromList:route.fromList,backSteps:(route.backSteps ?? 1)+1,
+      history.replaceState({spottr:'exercise',picker:route.picker,exerciseId:row.id,rosterReturn:route.rosterReturn,fromList:route.fromList,backSteps:(route.backSteps ?? 1)+1,
         ...(route.originalSteps?{originalSteps:route.originalSteps+1}:{})},'');
       history.back();
     } else {
-      history.replaceState({spottr:'exercise',exerciseId:row.id,rosterReturn:route.rosterReturn,fromList:copying?route.fromList:true,
+      history.replaceState({spottr:'exercise',picker:route.picker,exerciseId:row.id,rosterReturn:route.rosterReturn,fromList:copying?route.fromList:true,
         ...(copying?{originalSteps:1}:{})},'');
       navigate();
     }
@@ -56,14 +56,14 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
     editorParent={key:editorKey,state:parent};
     history.replaceState(parent,'');
     const rosterReturn=spottr==='exercise-new'?{query:parent.query,returnTo:parent.returnTo}:state.rosterReturn;
-    history.pushState({spottr,editorKey,...identity,rosterReturn,fromList:state.fromList,backSteps:state.backSteps,
+    history.pushState({spottr,editorKey,picker:state.picker,...identity,rosterReturn,fromList:state.fromList,backSteps:state.backSteps,
       originalSteps:state.originalSteps},'');
     navigate();
   }
   function backToList(state) {
     if (state.fromList) history.go(-(state.backSteps ?? 1));
     else {
-      history.replaceState({spottr:'exercises',...state.rosterReturn},'');
+      history.replaceState({spottr:'exercises',picker:state.picker,...state.rosterReturn},'');
       navigate();
     }
   }
@@ -83,7 +83,8 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
     reveal(notice.firstElementChild);
   }
   async function list(state) {
-    const panel=show(brand,`<div class="exercise-split"><div>${mast}<div class="exercise-search-area"></div></div><div class="exercise-results" aria-busy="true"><p role="status">Loading exercises…</p></div></div>`, 'exercises');
+    const panel=show(state.picker?'<button class="link" id="exercise-picker-cancel">← Cancel picker</button>':brand,`<div class="exercise-split"><div>${mast}<div class="exercise-search-area"></div></div><div class="exercise-results" aria-busy="true"><p role="status">Loading exercises…</p></div></div>`, state.picker?undefined:'exercises');
+    if (state.picker) panel.querySelector('#exercise-picker-cancel').onclick=()=>pick(history.state);
     const results=panel.querySelector('.exercise-results');
     const stillHere=()=>panel.isConnected && history.state===state;
     let rows;
@@ -131,6 +132,7 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
         '<div class="exercise-empty"><h2>No matches</h2><p>Check the spelling or try a category.</p><button class="link" data-clear-query>Clear search</button></div>';
     }
     function changeQuery() {
+      if (state.picker) rememberPicker(state.picker,input.value);
       history.replaceState({...history.state,query:input.value},'');
       filter();
     }
@@ -144,7 +146,7 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
       // Keep the roster destination even if recovery invalidates native offsets.
       const rosterReturn={query:input.value,returnTo:{exerciseId,y:panel.closest('main').scrollTop}};
       history.replaceState({...history.state,...rosterReturn},'');
-      history.pushState({spottr:'exercise',exerciseId,rosterReturn,fromList:true},'');
+      history.pushState({spottr:'exercise',picker:state.picker,exerciseId,rosterReturn,fromList:true},'');
       navigate();
     };
     filter();
@@ -174,6 +176,25 @@ export function exerciseViews({getStore,frame,navigate,reveal,mediaViewer}) {
     });
     const edit=detailPanel.querySelector('#exercise-edit');
     const copy=detailPanel.querySelector('#exercise-copy');
+    if (state.picker) {
+      detailPanel.querySelector('.exercise-patch').insertAdjacentHTML('beforeend','<button class="btn" id="exercise-pick">Add to workout</button><div role="alert" id="exercise-pick-error"></div>');
+      const add=detailPanel.querySelector('#exercise-pick');
+      add.onclick=async()=>{
+        add.disabled=true;
+        try {
+          const live=await getStore().readExercise(row.id);
+          if (!add.isConnected || history.state!==state) return;
+          if (live && pick(state,live)) return;
+          throw new Error('Unavailable selection');
+        } catch {
+          if (!add.isConnected) return;
+          add.disabled=false;
+          const notice=detailPanel.querySelector('#exercise-pick-error');
+          notice.textContent='Couldn’t link this exercise. Try again or return to Exercises.';
+          reveal(notice);
+        }
+      };
+    }
     edit.onclick=()=>openEditor('exercise-edit',edit,{exerciseId:row.id});
     copy.onclick=()=>openEditor('exercise-copy',copy,{sourceId:row.id});
     const target=[edit,copy].find(button=>button.id===state.returnTo?.id);

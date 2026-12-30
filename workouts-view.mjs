@@ -1,4 +1,5 @@
 import {escape} from './queue.mjs';
+import {validate} from './workout.mjs';
 
 export const workoutRoutes = ['workouts','workout-detail','workout-new','workout-edit'];
 const rowId = id => `workout-row-${id}`;
@@ -143,6 +144,22 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
       history.replaceState({...history.state,returnTo:{...history.state.returnTo,id:rowId(detailReturn.id)}},'');
     }
     const state=editor;
+    if (state?.picker) {
+      const {picker}=state;
+      if (history.state?.picker===picker.key) {
+        if (!picker.returning) return false;
+        history.back();
+        return true;
+      }
+      const atEditor=history.state?.editorKey===state.route.editorKey;
+      if (!atEditor) recover(state);
+      state.picker=undefined;
+      show('<h1>Workout editor</h1>').replaceWith(state.panel);
+      const target=picker.row ? state.insert(picker.row) : $('workout-add-exercise');
+      focus(target,picker.y);
+      if (!atEditor && !picker.returning && state.dirty()) state.confirm();
+      return true;
+    }
     if (!state?.panel.isConnected || state.leaving) return false;
     if (history.state?.editorKey===state.route.editorKey) {
       if (state.restore) finishRestore(state,true);
@@ -175,19 +192,80 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
       history.replaceState({spottr:'workout-detail',id:row.id,created:true,parent:route.parent},'');
       navigate();
     }
-    function form(base,profiles) {
+    function form(base,profiles,exercises) {
+      const library=new Map(exercises.map(row=>[row.id,row]));
+      const rows=params(base?.rows ?? []), initialRows=JSON.stringify(rows);
+      const blankSlot=()=>({key:crypto.randomUUID(),kg:'',reps:''});
       area.innerHTML=`<form novalidate><label>Name <input id="workout-name" required aria-describedby="workout-name-error"></label><p id="workout-name-error" role="alert"></p>
         <label>Gym <select id="workout-gym" required aria-describedby="workout-gym-choice workout-gym-error"></select></label>
         <p id="workout-gym-choice"></p><p id="workout-gym-hint"></p><p id="workout-gym-error" role="alert"></p>
-        <section><h2>Plan</h2><p>${base?.rows.length?'Existing exercises and targets stay unchanged.':'No exercises planned.'}</p></section>
+        <section><h2>Plan</h2><div id="workout-lineup"></div><button type="button" class="link" id="workout-add-exercise">＋ Add exercise</button></section>
         <div id="workout-save-error" role="alert"></div><button class="btn" id="workout-save">${base?.rows.length?'Save changes':'Save draft'}</button>
         <button class="link" id="workout-reload" type="button" hidden>Reload saved version</button>
         <button class="link" id="workout-cancel" type="button">Cancel</button></form>
         <dialog id="workout-confirm" aria-labelledby="workout-confirm-title"><h2 id="workout-confirm-title"></h2><p></p>
-        <button class="btn" id="workout-keep" autofocus>Keep editing</button><button class="link" id="workout-confirm-action"></button></dialog>`;
+        <button class="btn" id="workout-keep" autofocus>Keep editing</button></dialog>`;
       const name=$('workout-name'), gym=$('workout-gym'), save=$('workout-save'), reload=$('workout-reload');
       const notice=$('workout-save-error'), dialog=$('workout-confirm'), gymError=$('workout-gym-error');
-      const saveLabel=save.textContent, initialName=base?.name ?? '';
+      const initialName=base?.name ?? '';
+      const saveLabel=()=>rows.length?(base?.state==='ready'?'Save changes':'Save workout'):'Save draft';
+      const lineup=$('workout-lineup'), add=$('workout-add-exercise');
+      const heading=key=>`workout-heading-${key}`;
+      const options=key=>`workout-options-${key}`;
+      const inputId=(slot,field)=>`workout-${field}-${slot.key}`;
+      function renderRows() {
+        lineup.innerHTML=rows.length?rows.map((row,i)=>{
+          const exercise=library.get(row.exerciseId), name=exercise?.name ?? 'Exercise unavailable';
+          const label=`Exercise ${i+1}, ${name}`;
+          return `<section class="workout-occurrence" aria-labelledby="${heading(row.key)}"><div class="workout-occurrence-head">
+            <h3 id="${heading(row.key)}" tabindex="-1">${i+1}. ${exercise?`<span class="exercise-bib">#${String(exercise.bib).padStart(2,'0')}</span> `:''}<bdi>${escape(name)}</bdi></h3>
+            <button type="button" class="link" id="${options(row.key)}" aria-label="${escape(label)} options">Options</button></div>
+            ${row.slots.map((slot,j)=>`<div class="workout-slot"><span aria-hidden="true">${j+1}</span>${['kg','reps'].map(field=>{
+              const fieldId=inputId(slot,field);
+              return `<label>${field}<input type="text" id="${fieldId}" inputmode="${field==='kg'?'decimal':'numeric'}" aria-label="${escape(`${label}, set ${j+1}, ${field}`)}" aria-describedby="${fieldId}-error"><small id="${fieldId}-error" role="alert"></small></label>`;
+            }).join('')}<button type="button" class="link" id="${options(slot.key)}" aria-label="${escape(`${label}, set ${j+1} options`)}">Options</button></div>`).join('')}
+            <button type="button" class="link" id="workout-add-${row.key}" aria-label="${escape(`Add set to ${label}`)}">＋ Add set</button></section>`;
+        }).join(''):'<p>No exercises planned.</p>';
+        for (const [i,row] of rows.entries()) {
+          $(options(row.key)).onclick=()=>menu(rows,i,`Exercise ${i+1}`,false);
+          $(`workout-add-${row.key}`).onclick=()=>{
+            const slot=blankSlot();row.slots.push(slot);renderRows();focus($(inputId(slot,'kg')));
+          };
+          for (const [j,slot] of row.slots.entries()) {
+            $(options(slot.key)).onclick=()=>menu(row.slots,j,`Set ${j+1} of exercise ${i+1}`,true);
+            for (const field of ['kg','reps']) {
+              const input=$(inputId(slot,field));input.value=slot[field];
+              input.oninput=()=>{slot[field]=input.value;input.removeAttribute('aria-invalid');$(input.id+'-error').textContent='';};
+            }
+          }
+        }
+        save.textContent=saveLabel();
+      }
+      function menu(items,index,label,isSlot) {
+        const item=items[index];
+        const move=offset=>{
+          items.splice(index,1);items.splice(index+offset,0,item);
+          renderRows();focus($(options(item.key)));announce(`${label} moved to position ${index+offset+1}.`);
+        };
+        confirm(`${label} options`,isSlot && items.length===1?'Remove the exercise to remove its last set.':'Move or remove this item.',[
+          ['Move up',()=>move(-1),index===0],['Move down',()=>move(1),index===items.length-1],
+          ['Remove',()=>confirm(`Remove ${label.toLowerCase()}?`,isSlot?'This removes its planned target.':'This removes the occurrence and all its planned targets, not the shared exercise.','Remove',()=>{
+            items.splice(index,1);renderRows();
+            const next=items[index] ?? items[index-1];focus(next?$(options(next.key)):add);
+          }),isSlot && items.length===1]
+        ]);
+      }
+      state.insert=exercise=>{
+        library.set(exercise.id,exercise);
+        const row={key:crypto.randomUUID(),exerciseId:exercise.id,slots:[blankSlot()]};
+        rows.push(row);renderRows();return $(heading(row.key));
+      };
+      add.onclick=()=>{
+        if (state.working || state.restore || state.leaving || state.picker) return;
+        const key=crypto.randomUUID();state.picker={key,y:scroller().scrollTop};
+        history.pushState({spottr:'exercises',picker:key,query:state.query},'');navigate();
+      };
+      renderRows();
       // Values are option indices, never sentinel strings in the persisted ID namespace.
       let value=base?.gymId, initialGym=value, needsChoice=false;
       let intent, blocked=false, resume;
@@ -207,7 +285,7 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         value=gym.value==='none'?null:gym.value===''?undefined:profiles[Number(gym.value)].id;
         needsChoice=false;gym.removeAttribute('aria-invalid');gymError.textContent='';describeGym();
       };
-      state.dirty=()=>name.value!==initialName || value!==initialGym;
+      state.dirty=()=>name.value!==initialName || value!==initialGym || JSON.stringify(rows)!==initialRows;
       $('workout-cancel').onclick=()=>leave();
       function confirm(title,text,label,action) {
         if (dialog.open) return;
@@ -215,16 +293,24 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         resume=()=>{active?.focus({preventScroll:true});scroller().scrollTop=y;};
         $('workout-confirm-title').textContent=title;
         dialog.querySelector('p').textContent=text;
-        const commit=$('workout-confirm-action');
-        commit.textContent=label;commit.onclick=()=>{resume=undefined;dialog.close();action();};
+        dialog.querySelectorAll('[data-workout-command]').forEach(button=>button.remove());
+        $('workout-keep').textContent=Array.isArray(label)?'Keep':'Keep editing';
+        for (const [text,run,disabled] of Array.isArray(label)?label:[[label,action,false]]) {
+          const command=document.createElement('button');
+          if (!Array.isArray(label)) command.id='workout-confirm-action';
+          command.className='link';command.dataset.workoutCommand='';command.textContent=text;command.disabled=disabled;
+          command.onclick=()=>{resume=undefined;dialog.close();run();};
+          dialog.append(command);
+        }
         dialog.showModal();
       }
       $('workout-keep').onclick=()=>dialog.close();
-      dialog.onclose=()=>resume?.();
+      dialog.onclose=()=>{if (!dialog.open) resume?.();};
       state.confirm=()=>confirm('Discard changes?','Your unsaved changes will be lost.','Discard changes',()=>leave(true));
       const alert=text=>{notice.className='problem';notice.textContent=text;reveal(notice);};
       function lock(working) {
         state.working=name.readOnly=gym.disabled=working;
+        lineup.inert=working;add.disabled=working;
         save.setAttribute('aria-disabled',String(working));
         reload.setAttribute('aria-disabled',String(working));
       }
@@ -240,11 +326,11 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
           lock(true);
           let next;
           try {
-            const [latest,{profiles}]=await Promise.all([getStore().readPersonalTemplate(id),getStore().readGyms()]);
+            const [latest,{profiles},exercises]=await Promise.all([getStore().readPersonalTemplate(id),getStore().readGyms(),getStore().readExercises()]);
             if (!latest) alert('Workout unavailable. Your changes are still here.');
             else next=()=>{
               if (!editing) return saved(latest,false);
-              form(latest,profiles);focus($('workout-name'));
+              form(latest,profiles,exercises);focus($('workout-name'));
             };
           } catch {alert('Couldn’t reload the saved version. Your changes are still here.');}
           lock(false);
@@ -261,7 +347,14 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
         const title=name.value.trim();
         if (!title) return invalid(name,$('workout-name-error'),'Enter a workout name.');
         if (!gym.value) return invalid(gym,gymError,needsChoice?'Gym unavailable. Choose again.':'Choose a saved gym or No gym.');
-        if (!intent || intent.name!==title || intent.gymId!==value) intent={id,operationId:crypto.randomUUID(),expectedRevision:base?.revision ?? null,name:title,gymId:value,rows:params(base?.rows ?? [])};
+        for (const row of rows) for (const slot of row.slots) {
+          const {invalid:field}=validate(slot);
+          if (field) {
+            const fieldId=inputId(slot,field);
+            return invalid($(fieldId),$(fieldId+'-error'),field==='kg'?'Enter 0.01–999.99 kg.':'Enter 1–999 whole reps.');
+          }
+        }
+        if (!intent || intent.name!==title || intent.gymId!==value || JSON.stringify(intent.rows)!==JSON.stringify(rows)) intent={id,operationId:crypto.randomUUID(),expectedRevision:base?.revision ?? null,name:title,gymId:value,rows:structuredClone(rows)};
         lock(true);save.textContent='Saving…';notice.textContent='';notice.className='';
         let next;
         try {
@@ -277,24 +370,37 @@ export function workoutViews({getStore,frame,navigate,reveal,openDemo}) {
               value=undefined;selectOptions();needsChoice=true;gymError.textContent='Gym unavailable. Choose again.';
               next=()=>focus(gym);
             } catch {alert('Gym unavailable. Couldn’t refresh choices. Try saving again to retry.');}
-          } else if (result.status==='exercise-unavailable') alert('An existing exercise is unavailable. Workout not saved.');
+          } else if (result.status==='exercise-unavailable') {
+            library.delete(result.exerciseId);renderRows();
+            alert('A linked exercise is unavailable. Remove the unavailable occurrence or try again. Workout not saved.');
+          }
           else conflict('Workout couldn’t be saved safely.');
         } catch {alert('Workout not confirmed saved. Your changes are still here. Try again.');}
-        lock(false);save.textContent=saveLabel;settle(next);
+        lock(false);save.textContent=saveLabel();settle(next);
       };
     }
     async function load(retry=false) {
       area.innerHTML='<p role="status">Loading workout editor…</p>';
       try {
         const data=getStore();
-        const [base,{profiles}]=await Promise.all([editing?data.readPersonalTemplate(id):undefined,data.readGyms()]);
+        const [base,{profiles},exercises]=await Promise.all([editing?data.readPersonalTemplate(id):undefined,data.readGyms(),data.readExercises()]);
         if (!panel.isConnected) return;
         if (editing && !base) return readIssue(area,'Workout unavailable.',()=>load(true),'Retry');
-        form(base,profiles);
+        form(base,profiles,exercises);
         if (retry) focus($('workout-name'));
       } catch {if (panel.isConnected) readIssue(area,'Couldn’t load the workout editor.',()=>load(true));}
     }
     load();
   }
-  return {list,detail,edit,interceptBack};
+  function pick(route,row) {
+    const state=editor, picker=state?.picker;
+    if (!picker || route.picker!==picker.key || picker.returning) return false;
+    state.query=route.spottr==='exercises'?route.query:route.rosterReturn?.query;
+    picker.returning=true;picker.row=row;
+    history.back();return true;
+  }
+  const ownsPicker=key=>editor?.picker?.key===key;
+  return {list,detail,edit,interceptBack,pick,ownsPicker,rememberPicker(key,query) {
+    if (ownsPicker(key)) editor.query=query;
+  }};
 }

@@ -88,7 +88,7 @@ function frame(body,floor=true,id='',subview,viewClass='',primary){
 const offline=()=> !navigator.onLine?' · Offline':'';
 const phases={ready:'Ready',active:'Set in progress',confirm:'Check actuals',rest:'Resting',finish:'Ready to finish'};
 const gyms = gymViews({getStore:()=>store, frame, reveal:revealRecovery, navigate});
-const library = exerciseViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,mediaViewer});
+const library = exerciseViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,mediaViewer,rememberPicker:(key,query)=>workouts.rememberPicker(key,query),pick:(route,row)=>workouts.pick(route,row)});
 const workouts = workoutViews({getStore:()=>store,frame,navigate,reveal:revealRecovery,openDemo:()=>advance('open')});
 const repairNeeded = error => error instanceof WorkoutExerciseUnavailable || error instanceof WorkoutTemplateUnavailable;
 const repairMessage = 'This workout needs repair before it can start. Its template or a linked exercise is unavailable.';
@@ -337,6 +337,9 @@ async function preferenceUnavailable() {
 }
 async function navigate(){
   if (busy) {pendingNavigation=true;return;}
+  if (history.state?.picker && !workouts.ownsPicker(history.state.picker)) {
+    history.replaceState({spottr:'exercises'},'');
+  }
   const state = history.state;
   const focus = returnFocus ?? (state?.spottr==='floor' || state?.spottr==='queue' && sheet==='review' ? sheet : undefined);
   returnFocus = undefined;
