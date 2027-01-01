@@ -1,6 +1,6 @@
 const scope = new URL(self.registration.scope);
 const prefix = `spottr-s01-shell:${scope.pathname}:`;
-const cacheName = `${prefix}45`;
+const cacheName = `${prefix}46`;
 const shell = new URL('index.html', scope).href;
 const assets = [shell, ...['app.mjs','workout.mjs','save.mjs','summary.mjs','closeout.mjs','closeout.css','queue.mjs','template.mjs','template-view.mjs','gym-view.mjs','gym.css','exercise.mjs','exercise-view.mjs','local-media-viewer.mjs','exercise-setup-frames.mjs','exercise-editor.mjs','exercise-media-editor.mjs','photo-preparation.mjs','video-preparation.mjs','vp8-webm.mjs','primary-rail.mjs','exercise.css','copy.css','kit.css','states.css','queue.css','press.svg','spot.svg']
   .concat('workouts-view.mjs','workouts.css','storage-guard.mjs','backup-contract.mjs','backup.mjs','backup-data.mjs','restore-storage.mjs','manifest.webmanifest','app-icon.svg','install-guidance.mjs','settings.css','backup-export-view.mjs','backup-restore-view.mjs','workout-preferences.mjs','workout-preferences-view.mjs','weight-entry.mjs','weight-view.mjs').map(path => new URL(path,scope).href)];

@@ -58,6 +58,7 @@
 .workout-units label:has(:focus-visible) {outline:4px solid #a42376;outline-offset:2px}
 .workout-units input:focus-visible {outline:none}
 .workout-option button {display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;border:2px solid var(--ink);border-radius:12px;padding:6px 8px;background:white;width:100%}
+.settings .workout-option [role=switch] {padding-inline:8px}
 .workout-option button span {flex:0 0 64px;text-align:center;background:#eee;border-radius:8px;padding:4px}
 .workout-option button[aria-checked=true] span {background:var(--blue);color:white}
 .workout-preferences [hidden] {display:none}
