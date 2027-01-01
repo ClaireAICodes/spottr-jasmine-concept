@@ -1,7 +1,7 @@
 import {displayLb,lbTarget} from './weight-entry.mjs';
 import {displayWeight as weight,paintWeightUnit,weightMarkup} from './weight-view.mjs';
 import {demo, plannedSet, savedSetId, validate} from './workout.mjs';
-import {DatabaseUpgradeBlocked, StartupRecoveryUnverified, WorkoutExerciseUnavailable, WorkoutTemplateUnavailable, openWorkoutStore} from './save.mjs';
+import {DatabaseUpgradeBlocked, ShellAdmissionUnverified, StartupRecoveryUnverified, WorkoutExerciseUnavailable, WorkoutTemplateUnavailable, openWorkoutStore} from './save.mjs';
 import {escape, label, strips} from './queue.mjs';
 import {templateOffer} from './template.mjs';
 import {copyConflict, orderReview, receipt, scopeNote, target, targetSlip} from './template-view.mjs';
@@ -18,6 +18,7 @@ import {workoutRoutes, workoutViews} from './workouts-view.mjs';
 import {mountInstall} from './install-guidance.mjs';
 import {exportMarkup, formatBytes, mountExport} from './backup-export-view.mjs';
 import {localRestore,joinRestorePresence,restoreMarkup,mountRestore} from './backup-restore-view.mjs';
+import {restoreCapability} from './restore-admission.mjs';
 import {workoutPreferencesMarkup,mountWorkoutPreferences} from './workout-preferences-view.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -400,7 +401,7 @@ function settingsView() {
     <h2>Your local data</h2><p id="media-size" role="status">Measuring stored media…</p>
     <p>Stored photos, videos and their previews, including media kept with workouts.</p>
     ${button('export-open','Export backup')}
-    ${localRestore?button('restore-open','Restore from file','alt'):''}
+    ${localRestore?'<div id="restore-admission" role="status">Checking Restore availability…</div>':''}
     </div><div class="settings-utilities"><div class="backup-box" id="install-guidance"><h2>Install Spottr</h2>
     <p role="status" tabindex="-1"></p><button class="btn" hidden>Install</button>
     <p>Installation is not a backup or a guarantee of offline readiness. Another browser or app container can have separate data.</p>
@@ -411,6 +412,7 @@ function settingsView() {
   $('#status').textContent='';
   mountInstall($('#install-guidance'));
   mountWorkoutPreferences($('.workout-preferences'),store);
+  checkRestoreSettings();
   const media=$('#media-size');
   store.readMediaBytes().then(size=>{
     if (media.isConnected) media.textContent=`${formatBytes(size)} of stored media`;
@@ -422,6 +424,26 @@ function settingsView() {
 function exportView() {
   frame(exportMarkup,false,'backup-export',undefined,'backup-export');
   disposeExport=mountExport($('#backup-export'),()=>history.back());
+}
+let restorePresence=false;
+const checkRestoreCapability=()=>restoreCapability(store,restorePresence);
+let settingsAdmission=0;
+async function checkRestoreSettings() {
+  const slot=$('#restore-admission');
+  if(!slot) return;
+  const attempt=++settingsAdmission;
+  slot.textContent='Checking Restore availability…';
+  let allowed;
+  try {allowed=await checkRestoreCapability();}
+  catch(error) {
+    if(error?.code==='unknown') return location.reload();
+    allowed=false;
+  }
+  if(!slot.isConnected || attempt!==settingsAdmission) return;
+  if(allowed) {
+    slot.innerHTML=button('restore-open','Restore from file','alt');
+    if(history.state?.returnTo?.id==='restore-open') restorePrimary(history.state.returnTo);
+  } else slot.textContent='Restore unavailable. Spottr can’t confirm safe replacement here.';
 }
 function restoreView() {
   frame(restoreMarkup,false,'backup-restore',undefined,'backup-export backup-restore');
@@ -436,6 +458,7 @@ function restoreView() {
       location.reload();
     },
     ownsShell:store.ownsShell,
+    checkCapability:checkRestoreCapability,
     checkActive:async()=>!!(await store.read()).current
   });
 }
@@ -557,7 +580,13 @@ addEventListener('popstate',()=>{
   if (!mediaViewer.interceptBack() && !library.editor.interceptBack() && !gyms.interceptBack() && !workouts.interceptBack()) navigate();
 });
 addEventListener('pagehide',()=>restoreScreen?.dispose());
-addEventListener('pageshow',event=>{if(event.persisted && restoreScreen) location.reload();});
+addEventListener('pageshow',event=>{if(event.persisted && (localRestore || restoreScreen)) location.reload();});
+addEventListener('visibilitychange',()=>{
+  if(!localRestore) return;
+  if(document.hidden) restoreScreen?.suspend();
+  else if(restoreScreen) restoreScreen.resume();
+  else if(history.state?.spottr==='settings') checkRestoreSettings();
+});
 addEventListener('keydown',event=>{
   if (event.key==='Escape' && history.state?.spottr==='backup-export') {event.preventDefault();if (!event.repeat) $('#export-back')?.click();}
   else if(event.key==='Escape' && restoreScreen) {event.preventDefault();if(!event.repeat) restoreScreen.back();}
@@ -995,14 +1024,16 @@ function announceRecovery(outcome) {
   $('main .wrap h1')?.after(notice);
 }
 
+let knownStartupHold=false;
 async function boot() {
   lock(true);
   try {
     let outcome;
     if (!store) {
-      await joinRestorePresence();
+      restorePresence=await joinRestorePresence();
       store=await openWorkoutStore();
       outcome=store.recovery;
+      knownStartupHold=false;
     }
     if (mediaViewer.interceptBack()) return;
     if (retainedRoute(history.state)) {
@@ -1017,12 +1048,15 @@ async function boot() {
     if (readFailed && !previewError) alertUser(missingPreference+' Open Settings to retry.');
     announceRecovery(outcome);
   } catch (error) {
-    const recovery=error instanceof StartupRecoveryUnverified;
+    knownStartupHold ||= error instanceof StartupRecoveryUnverified;
+    const recovery=knownStartupHold;
     frame(`<h1>${recovery?'Not verified':'Spottr'}</h1>${issue}${button('retry-boot',recovery?'Check storage again':'Try again')}`,false,'home');
     alertUser(recovery
       ? 'We can’t tell which data is on this device. Don’t edit or restore again.'
       : error instanceof DatabaseUpgradeBlocked
       ? 'Could not load progress on this device. Close other Spottr tabs, then try again. If it is still blocked, close this tab and reopen Spottr.'
+      : error instanceof ShellAdmissionUnverified
+      ? 'Spottr can’t confirm the current offline shell. Try again.'
       : 'Could not load progress on this device. Try again.');
     revealRecovery($('#notice'));
   } finally { lock(false); }

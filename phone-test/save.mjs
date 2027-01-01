@@ -44,6 +44,7 @@ async function readWorkoutPreferences(meta) {
 
 class MissingCommittedSet extends Error {}
 export class DatabaseUpgradeBlocked extends Error {}
+export class ShellAdmissionUnverified extends Error {}
 export class WorkoutTemplateUnavailable extends Error {}
 export class WorkoutExerciseUnavailable extends Error {
   constructor(exerciseId, rowKey) {
@@ -208,35 +209,40 @@ async function requireDatabaseHandover() {
   const navigation = performance.getEntriesByType('navigation')[0];
   // An activated worker may claim a network-loaded document, and some bypass
   // modes still expose a controller. Neither fact proves how this boot loaded.
-  if (!(navigation?.workerStart > 0) || !workers?.controller) throw new DatabaseUpgradeBlocked();
+  if (!(navigation?.workerStart > 0) || !workers?.controller) throw new ShellAdmissionUnverified();
   const controller = workers.controller;
   const registration = await workers.getRegistration(scope);
   const ownsShell = () => registration?.scope === scope && registration.active === controller &&
     workers.controller === controller && controller.state === 'activated';
-  if (!ownsShell()) throw new DatabaseUpgradeBlocked();
+  if (!ownsShell()) throw new ShellAdmissionUnverified();
+  if (await askWorker(controller,'spottr:database-version') !== databaseVersion || !ownsShell()) {
+    throw new ShellAdmissionUnverified();
+  }
+  return {ownsShell, controller};
+}
+
+async function askWorker(controller, message) {
   const channel = new MessageChannel();
   let timer;
   try {
-    const version = await new Promise(resolve => {
+    return await new Promise(resolve => {
       timer = setTimeout(resolve, 2000);
       channel.port1.onmessage = ({data}) => resolve(data);
-      controller.postMessage('spottr:database-version',[channel.port2]);
+      controller.postMessage(message,[channel.port2]);
     });
-    if (version === databaseVersion && ownsShell()) return ownsShell;
   } catch { /* A failed handshake is not permission. */ }
   finally {
     clearTimeout(timer);
     channel.port1.close();
     channel.port2.close();
   }
-  throw new DatabaseUpgradeBlocked();
 }
 
 export class StartupRecoveryUnverified extends Error {}
 
 export async function openWorkoutStore() {
-  const ownsShell = await requireDatabaseHandover();
-  if (!ownsShell()) throw new DatabaseUpgradeBlocked();
+  const {ownsShell,controller} = await requireDatabaseHandover();
+  if (!ownsShell()) throw new ShellAdmissionUnverified();
   const opening = indexedDB.open(databaseName,databaseVersion);
   const db = await new Promise((resolve,reject) => {
     let blocked = false;
@@ -246,7 +252,7 @@ export async function openWorkoutStore() {
       try {
         // IDB cannot cancel a queued open. If it was blocked, abort its later
         // upgrade event and require a fresh admission through Retry instead.
-        if (blocked || !ownsShell()) throw new DatabaseUpgradeBlocked();
+        if (blocked || !ownsShell()) throw new ShellAdmissionUnverified();
         if (oldVersion === 0) {
           database.createObjectStore('meta');
           database.createObjectStore('sessions',{keyPath:'id'});
@@ -274,7 +280,7 @@ export async function openWorkoutStore() {
     opening.onsuccess = () => {
       if (blocked || !ownsShell()) {
         opening.result.close();
-        reject(new DatabaseUpgradeBlocked());
+        reject(new ShellAdmissionUnverified());
       } else resolve(opening.result);
     };
     opening.onerror = () => reject(opening.error);
@@ -295,14 +301,14 @@ export async function openWorkoutStore() {
         if ((await readState()).pending!==null) throw new Error('Recovery hold still present');
       } catch(cause) {throw new StartupRecoveryUnverified('Restore outcome not verified',{cause});}
     }
-    if (!ownsShell()) throw new DatabaseUpgradeBlocked();
+    if (!ownsShell()) throw new ShellAdmissionUnverified();
   } catch (error) {
     db.close();
     throw error;
   }
 
   async function run(mode, work, scope = stores, expectedRevision) {
-    if (!ownsShell()) throw new DatabaseUpgradeBlocked();
+    if (!ownsShell()) throw new ShellAdmissionUnverified();
     return mode === 'readwrite' ? guardedWriteOn(db,scope,work,expectedRevision)
       : transactOn(db,scope,mode,tx => work(...scope.map(name => tx.objectStore(name))));
   }
@@ -402,6 +408,13 @@ export async function openWorkoutStore() {
 
   return {
     recovery, ownsShell,
+    async checkRestoreStorage() {
+      if (!ownsShell() || await askWorker(controller,'spottr:restore-shell') !== 'phone-restore-47' || !ownsShell()) return false;
+      // Verify the same native strict transaction mode as replacement; no puts,
+      // seed records, or revision advance. Do not interpret support as capacity.
+      await transactOn(db,fencedStores,'readwrite',async tx=>idle(await state(tx)));
+      return ownsShell();
+    },
     readPersonalTemplate: id => run('readonly',meta=>readPersonal(meta,id),['meta']),
     readPersonalTemplates: () => run('readonly',meta=>request(meta.getAll(IDBKeyRange.bound(personalPrefix,'workout:personal;',false,true))),['meta']),
     savePersonalTemplate: async input => {
