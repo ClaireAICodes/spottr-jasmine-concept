@@ -1,4 +1,5 @@
 import {ClipContainerError,inspectWebm,muxWebm} from './vp8-webm.mjs';
+import {hasMp4Header,inspectMp4} from './avc-mp4.mjs';
 
 export const VIDEO_LIMITS = Object.freeze({
   sourceBytes: 8*1024*1024, sourceEdge: 1280, sourcePixels: 921_600,
@@ -8,8 +9,10 @@ export const VIDEO_LIMITS = Object.freeze({
 });
 const L = VIDEO_LIMITS;
 const messages = {
-  unsupported: 'Choose a supported silent VP8 WebM clip or a photo.',
+  unsupported: 'Choose a supported silent VP8 WebM or H.264 MP4 clip, or a photo.',
   'audio-unsupported': 'This clip has audio or its track layout cannot be verified as silent.',
+  'mp4-audio': 'This video has audio. Choose a silent clip or a photo.',
+  'duration-limit': 'Video too long. Choose a clip of 8 seconds or less.',
   malformed: 'This clip is incomplete or could not be decoded.',
   'source-limit': 'Choose a smaller, shorter or lower frame-rate clip.',
   'output-limit': 'Still too large after compression. Choose a smaller clip.',
@@ -52,7 +55,7 @@ function canvasWithin(sw,sh,edge) {
   return canvas;
 }
 
-// VP8 visible frames are ordered and do not require frame reordering. Wait for
+// Admitted VP8 and constrained-baseline AVC use ordered visible frames. Wait for
 // each output before submitting the next packet: at most one native input and
 // one live decoded frame, regardless of the total frame budget.
 async function decodeFrames(clip, config, task, code, consume, drain) {
@@ -67,8 +70,12 @@ async function decodeFrames(clip, config, task, code, consume, drain) {
       output(frame) {
         try {
           check();
-          if (!pending || frame.timestamp !== pending.at*1000 || frame.codedWidth !== clip.width ||
-              frame.codedHeight !== clip.height || frame.displayWidth !== clip.width || frame.displayHeight !== clip.height) fail(code);
+          const {codedWidth,codedHeight,visibleRect}=frame;
+          if (!pending || frame.timestamp !== pending.at*1000 ||
+              ![clip.width,clip.avc?.codedWidth].includes(codedWidth) ||
+              ![clip.height,clip.avc?.codedHeight].includes(codedHeight) ||
+              visibleRect.x || visibleRect.y || visibleRect.width !== clip.width || visibleRect.height !== clip.height ||
+              frame.displayWidth !== clip.width || frame.displayHeight !== clip.height) fail(code);
           consume(frame,pending.at);
           pending.resolve();
         } catch (error) {
@@ -136,7 +143,8 @@ async function run(source, task) {
   const {signal,check} = task;
   const bytes = await source.arrayBuffer();
   check();
-  const input = inspectWebm(new Uint8Array(bytes),L,check);
+  const buffer = new Uint8Array(bytes);
+  const input = hasMp4Header(buffer) ? inspectMp4(buffer,L,check) : inspectWebm(buffer,L,check);
   if (typeof document === 'undefined' || !globalThis.VideoDecoder?.isConfigSupported ||
       !globalThis.VideoEncoder?.isConfigSupported || typeof createImageBitmap !== 'function' ||
       !globalThis.crypto?.randomUUID) fail('codec-unavailable');
@@ -144,9 +152,13 @@ async function run(source, task) {
   if (!player.canPlayType('video/webm; codecs="vp8"')) fail('codec-unavailable');
   const decodeConfig = ({width,height,colorSpace}) => ({codec:'vp8',codedWidth:width,codedHeight:height,
     hardwareAcceleration:'prefer-software',optimizeForLatency:true,...(colorSpace && {colorSpace})});
-  const sourceConfig = decodeConfig(input);
+  const sourceConfig = input.avc ? {
+    codec:input.avc.codec,description:input.avc.description,
+    codedWidth:input.avc.codedWidth,codedHeight:input.avc.codedHeight,optimizeForLatency:true,
+  } : decodeConfig(input);
   if (!(await interruptible(VideoDecoder.isConfigSupported(sourceConfig),signal)).supported) fail('codec-unavailable');
 
+  task.onPhase?.('Preparing silent copy locally…');
   let canvas, posterCanvas, bitmap, encoder;
   try {
     canvas = canvasWithin(input.width,input.height,L.outputEdge);
@@ -202,6 +214,7 @@ async function run(source, task) {
     if (encodingError) throw encodingError;
     closeCodec(encoder);
     if (target.frames.length !== input.frames.length || !target.frames[0]?.key) fail('codec-unavailable');
+    task.onPhase?.('Checking the copy…');
     const blob = muxWebm(target);
     if (blob.size > L.outputBytes) fail('output-limit');
     const encodedBytes = await blob.arrayBuffer();
@@ -238,7 +251,7 @@ async function run(source, task) {
 }
 
 let inFlight = false;
-export async function prepareSetupVideo(source,{signal,onDrain} = {}) {
+export async function prepareSetupVideo(source,{signal,onDrain,onPhase} = {}) {
   if (signal?.aborted) fail('cancelled');
   if (!(source instanceof Blob) || !source.size) fail('malformed');
   if (source.size > L.sourceBytes) fail('source-limit');
@@ -254,7 +267,7 @@ export async function prepareSetupVideo(source,{signal,onDrain} = {}) {
     if (performance.now() >= deadline) stop('timeout');
     controller.signal.throwIfAborted();
   };
-  const job = run(source,{signal:controller.signal,check}).catch(error=>{
+  const job = run(source,{signal:controller.signal,check,onPhase}).catch(error=>{
     check();
     if (error instanceof VideoPreparationError) throw error;
     if (error instanceof ClipContainerError) fail(error.code);
